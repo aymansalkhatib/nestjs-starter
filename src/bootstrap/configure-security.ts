@@ -1,56 +1,58 @@
-import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import compression from 'compression';
+import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
-import { EnvironmentConfig } from 'infrastructure/config';
 
-const CORS_ALLOW_ANY = '*';
-const CORS_ALLOWED_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
-const HSTS_MAX_AGE_SECONDS = 60 * 60 * 24 * 180; // 180 days
+import { AppConfigService, CORS_ALLOW_ANY } from 'infrastructure/config';
 
-export function configureSecurity(
-  app: NestExpressApplication,
-  config: ConfigService<EnvironmentConfig>,
-): void {
+export function configureSecurity(app: NestExpressApplication, config: AppConfigService): void {
+  // First, because the rate limiter and the logs read `request.ip`.
+  app.set('trust proxy', parseTrustProxy(config.get('TRUST_PROXY')));
+
   app.use(
     helmet({
-      crossOriginResourcePolicy: { policy: 'cross-origin' },
-      // Pure JSON API + file storage — no HTML pages are intentionally served.
-      // default-src 'none' blocks script execution in any SVG stored and served
-      // directly (svg carries inline <script> tags that browsers execute).
+      // An API serves data, not pages: whatever a browser opens here, an uploaded file
+      // included, cannot load or run anything. Only the landing page needs its own styles.
       contentSecurityPolicy: {
+        useDefaults: false,
         directives: {
           defaultSrc: ["'none'"],
+          styleSrc: ["'unsafe-inline'"],
+          baseUri: ["'none'"],
+          formAction: ["'none'"],
+          frameAncestors: ["'none'"],
         },
       },
-      hsts: { maxAge: HSTS_MAX_AGE_SECONDS, includeSubDomains: true, preload: true },
-      referrerPolicy: { policy: 'no-referrer' },
-      hidePoweredBy: true,
+      xFrameOptions: { action: 'deny' },
+      // Web apps on other origins embed the files under /storage.
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
     }),
   );
+  app.use((_request: Request, response: Response, next: NextFunction) => {
+    // Answers hold personal data. A route whose answer may be stored sets its own value.
+    response.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   app.use(
     compression({
-      threshold: 1024,
-      level: 6,
-      // Skip compression for token-bearing auth responses (login / refresh) to
-      // defuse the theoretical BREACH oracle on secrets in a compressed body.
-      // Everything else falls back to compression's default content-type filter.
-      filter: (req, res) => {
-        if (req.path.includes('/auth/')) return false;
-        return compression.filter(req, res);
-      },
+      // Compressing a body that holds a token can leak it through its size (BREACH).
+      filter: (request, response) =>
+        !request.path.includes('/auth/') && compression.filter(request, response),
     }),
   );
 
-  const origins = config.getOrThrow<string[]>('CORS_ORIGINS');
+  const origins = config.get('CORS_ORIGINS');
   app.enableCors({
     origin: origins.includes(CORS_ALLOW_ANY) ? true : origins,
-    methods: CORS_ALLOWED_METHODS,
-    // Bearer-only auth — the API issues JWTs that clients carry in the
-    // Authorization header, never in cookies. credentials:false keeps
-    // browsers from sending cookies cross-origin and blocks the
-    // wildcard-origin + credentials CSRF surface entirely.
+    // Tokens travel in the Authorization header, so browsers never need to send cookies.
     credentials: false,
+    // Headers a web app may read, besides the few that browsers always allow.
+    exposedHeaders: ['X-Request-Id', 'Retry-After'],
     maxAge: 600,
   });
+}
+
+function parseTrustProxy(value: string): boolean | number | string {
+  if (value === 'true' || value === 'false') return value === 'true';
+  return /^\d+$/.test(value) ? Number(value) : value;
 }

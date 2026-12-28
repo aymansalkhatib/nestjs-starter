@@ -1,0 +1,10 @@
+# Only what the build reads. Secrets, the local node_modules and the git history stay out.
+*
+!nest-cli.json
+!package.json
+!package-lock.json
+!src
+!tsconfig.json
+!tsconfig.build.json
+**/*.spec.ts
+src/test-utils

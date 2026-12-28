@@ -1,36 +1,23 @@
+import { applyDecorators } from '@nestjs/common';
 import { Transform } from 'class-transformer';
-import { registerDecorator, ValidationOptions } from 'class-validator';
+import { IsDate } from 'class-validator';
+
 import { Translator } from 'infrastructure/i18n';
 
-const UTC_ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+import { Required } from './required.decorator';
+
+const UTC_ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
 /**
- * Strict UTC ISO-8601 input. Accepts only strings of the form
- * `YYYY-MM-DDTHH:mm:ss[.sss]Z` and converts them into a `Date`. Any
- * other shape (number, missing `Z`, named offset, plain `Date`) is
- * rejected so the rest of the pipeline only ever sees UTC instants.
+ * Exact moment in UTC, for example `2026-04-28T10:30:00.000Z`, converted to a Date.
+ * A value without the final `Z` is rejected instead of being read in some time zone.
  */
-export function IsUtcIso8601(validationOptions?: ValidationOptions): PropertyDecorator {
-  return (target: object, propertyKey: string | symbol) => {
-    Transform(({ value }) => {
-      if (typeof value === 'string' && UTC_ISO_RE.test(value)) {
-        const d = new Date(value);
-        if (!isNaN(d.getTime())) return d;
-      }
-      return value;
-    })(target, propertyKey);
-
-    registerDecorator({
-      name: 'IsUtcIso8601',
-      target: target.constructor,
-      propertyName: propertyKey as string,
-      options: validationOptions,
-      validator: {
-        validate(value: unknown): boolean {
-          return value instanceof Date && !isNaN(value.getTime());
-        },
-        defaultMessage: Translator.trValMsg('common.validation.date.must_be_utc_iso8601'),
-      },
-    });
-  };
+export function IsUtcIso8601(): PropertyDecorator {
+  return applyDecorators(
+    Transform(({ value }: { value: unknown }) =>
+      typeof value === 'string' && UTC_ISO_PATTERN.test(value) ? new Date(value) : value,
+    ),
+    Required(),
+    IsDate({ message: Translator.trValMsg('common.validation.date.must_be_utc_iso8601') }),
+  );
 }

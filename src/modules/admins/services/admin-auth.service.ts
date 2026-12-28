@@ -1,66 +1,26 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
+import { AppException } from 'core/exceptions/app.exception';
 import { Role } from 'domain/enums/role.enum';
-import { RefreshTokenService } from 'modules/refresh-tokens/services/refresh-token.service';
-import { Translator } from 'infrastructure/i18n';
-import { AppJwtService } from 'infrastructure/jwt/app-jwt.service';
-import { comparePassword, hashPassword } from 'shared/utils';
+import { SessionService } from 'modules/sessions/services/session.service';
 
-import { AdminLoginResponseDto } from '../dto/admin-login-response.dto';
 import { AdminLoginDto } from '../dto/admin-login.dto';
-import { AdminEntity } from '../entities/admin.entity';
+import { AdminLoginResponseDto } from '../dto/admin-login-response.dto';
 import { AdminService } from './admin.service';
 
+/** Sign-in with a username and a password. */
 @Injectable()
 export class AdminAuthService {
-  // Lazily computed bcrypt hash used to equalize timing on the unknown-username
-  // path, so response time can't be used to enumerate valid usernames.
-  private dummyHash?: string;
-
   constructor(
     private readonly adminService: AdminService,
-    private readonly jwtService: AppJwtService,
-    private readonly refreshTokenService: RefreshTokenService,
-    private readonly translator: Translator,
+    private readonly sessionService: SessionService,
   ) {}
 
-  async login(dto: AdminLoginDto): Promise<AdminLoginResponseDto> {
-    const admin = await this.adminService.findByUsername(dto.username);
-    if (!admin) {
-      await this.runDummyPasswordCompare(dto.password);
-      throw this.invalidCredentials();
-    }
+  async login({ username, password }: AdminLoginDto): Promise<AdminLoginResponseDto> {
+    const admin = await this.adminService.findByCredentials(username, password);
+    if (!admin) throw AppException.unauthorized('admin.errors.invalid_credentials');
 
-    const passwordMatches = await admin.checkPassword(dto.password);
-    if (!passwordMatches) {
-      throw this.invalidCredentials();
-    }
-
-    const accessToken = this.createAccessToken(admin);
-    const refresh = await this.refreshTokenService.issue(admin.id, Role.ADMIN);
-
-    return new AdminLoginResponseDto(
-      accessToken,
-      refresh.token,
-      await this.adminService.buildResponseDto(admin),
-    );
-  }
-
-  private createAccessToken(admin: AdminEntity): string {
-    return this.jwtService.createAccessToken({ userId: admin.id, role: Role.ADMIN });
-  }
-
-  /**
-   * Runs a bcrypt comparison against a throwaway hash so the unknown-username
-   * branch spends the same time as a real password check. The hash is computed
-   * once at the configured cost factor and reused.
-   */
-  private async runDummyPasswordCompare(password: string): Promise<void> {
-    this.dummyHash ??= await hashPassword('timing-equalizer-not-a-real-secret');
-    await comparePassword(password, this.dummyHash);
-  }
-
-  private invalidCredentials(): UnauthorizedException {
-    return new UnauthorizedException(this.translator.tr('admin.errors.invalid_credentials'));
+    const tokens = await this.sessionService.open(Role.ADMIN, admin.id);
+    return { ...tokens, user: await this.adminService.buildResponseDto(admin) };
   }
 }

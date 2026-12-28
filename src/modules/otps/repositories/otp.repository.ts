@@ -1,13 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, MoreThan, Repository } from 'typeorm';
+import { IsNull, LessThan, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
+
 import { OtpEntity } from '../entities/otp.entity';
 import { OtpPurpose } from '../enums/otp-purpose.enum';
 
-/**
- * Internal data-access for OTPs. Stays scoped to OtpsModule;
- * other modules call OtpService instead of importing this class.
- */
+export type NewOtp = Pick<OtpEntity, 'phone' | 'purpose' | 'codeHash' | 'expiresAt'>;
+
 @Injectable()
 export class OtpRepository {
   constructor(
@@ -15,82 +14,75 @@ export class OtpRepository {
     private readonly repo: Repository<OtpEntity>,
   ) {}
 
-  create(data: Partial<OtpEntity>): OtpEntity {
-    return this.repo.create(data);
-  }
-
-  save(otp: OtpEntity): Promise<OtpEntity> {
-    return this.repo.save(otp);
-  }
-
-  findActiveByPhoneAndPurpose(phone: string, purpose: OtpPurpose): Promise<OtpEntity | null> {
-    return this.repo.findOne({
-      where: {
-        phone,
-        purpose,
-        consumedAt: IsNull(),
-        expiresAt: MoreThan(new Date()),
-      },
-      order: { id: 'DESC' },
+  /**
+   * Saves a new code and retires the live one, unless that one is newer than `cooldownStart`.
+   * It then stays, and the insert fails on the unique index: of many parallel requests, one
+   * gets through.
+   */
+  async replaceLive(otp: NewOtp, cooldownStart: Date): Promise<void> {
+    const { phone, purpose } = otp;
+    await this.repo.manager.transaction(async (manager) => {
+      await manager.update(
+        OtpEntity,
+        { phone, purpose, consumedAt: IsNull(), createdAt: LessThanOrEqual(cooldownStart) },
+        { consumedAt: new Date() },
+      );
+      await manager.insert(OtpEntity, otp);
     });
   }
 
-  findLatestByPhoneAndPurpose(phone: string, purpose: OtpPurpose): Promise<OtpEntity | null> {
-    return this.repo.findOne({
-      where: { phone, purpose },
-      order: { id: 'DESC' },
+  findLive(phone: string, purpose: OtpPurpose): Promise<OtpEntity | null> {
+    return this.repo.findOneBy({
+      phone,
+      purpose,
+      consumedAt: IsNull(),
+      expiresAt: MoreThan(new Date()),
     });
   }
 
-  async incrementAttempts(id: string): Promise<void> {
-    await this.repo.increment({ id }, 'attempts', 1);
-  }
-
-  async markConsumed(id: string, at: Date): Promise<void> {
-    await this.repo.update({ id }, { consumedAt: at });
-  }
-
-  async invalidateActive(phone: string, purpose: OtpPurpose): Promise<void> {
-    await this.repo.update({ phone, purpose, consumedAt: IsNull() }, { consumedAt: new Date() });
-  }
-
-  async countRequestsSince(phone: string, purpose: OtpPurpose, since: Date): Promise<number> {
-    return this.repo.count({
-      where: { phone, purpose, createdAt: MoreThan(since) },
-    });
+  findLatest(phone: string, purpose: OtpPurpose): Promise<OtpEntity | null> {
+    return this.repo.findOne({ where: { phone, purpose }, order: { id: 'DESC' } });
   }
 
   /**
-   * Hard-deletes rows created before `cutoff`. The cutoff must sit beyond every
-   * rolling window OtpService counts over (issue-rate and phone-lock), so
-   * pruning never resets an in-flight rate limit.
+   * Counts a guess before it is checked. Returns false when none is left. One atomic
+   * statement, so parallel guesses cannot all slip under the limit.
    */
-  async deleteCreatedBefore(cutoff: Date): Promise<number> {
-    const result = await this.repo
-      .createQueryBuilder()
-      .delete()
-      .where('created_at < :cutoff', { cutoff })
-      .execute();
-    return result.affected ?? 0;
+  async takeAttempt(id: string, maxAttempts: number): Promise<boolean> {
+    const { affected } = await this.repo.update(
+      { id, consumedAt: IsNull(), attempts: LessThan(maxAttempts) },
+      { attempts: () => 'attempts + 1' },
+    );
+    return affected === 1;
   }
 
   /**
-   * Sum of `attempts` across all OTP rows for the phone+purpose whose
-   * `createdAt` is at or after `since`. Used by OtpService to enforce a
-   * rolling per-phone failure cap independent of per-code caps.
+   * Uses up a code after a correct guess, which then no longer counts as a wrong
+   * one. Returns false when another request has just used the same code.
    */
-  async sumFailedAttemptsSince(
-    phone: string,
-    purpose: OtpPurpose,
-    since: Date,
-  ): Promise<number> {
-    const result = await this.repo
-      .createQueryBuilder('otp')
-      .select('COALESCE(SUM(otp.attempts), 0)', 'sum')
-      .where('otp.phone = :phone', { phone })
-      .andWhere('otp.purpose = :purpose', { purpose })
-      .andWhere('otp.created_at >= :since', { since })
-      .getRawOne<{ sum: string | number | null }>();
-    return Number(result?.sum ?? 0);
+  async consume(id: string): Promise<boolean> {
+    const { affected } = await this.repo.update(
+      { id, consumedAt: IsNull() },
+      { consumedAt: new Date(), attempts: () => 'attempts - 1' },
+    );
+    return affected === 1;
+  }
+
+  countIssuedSince(phone: string, purpose: OtpPurpose, since: Date): Promise<number> {
+    return this.repo.countBy({ phone, purpose, createdAt: MoreThan(since) });
+  }
+
+  /** Wrong guesses for a phone across all its codes. */
+  async countFailuresSince(phone: string, purpose: OtpPurpose, since: Date): Promise<number> {
+    const failures = await this.repo.sum('attempts', {
+      phone,
+      purpose,
+      createdAt: MoreThan(since),
+    });
+    return failures ?? 0;
+  }
+
+  async deleteCreatedBefore(cutoff: Date): Promise<void> {
+    await this.repo.delete({ createdAt: LessThan(cutoff) });
   }
 }

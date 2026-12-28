@@ -1,145 +1,109 @@
-import { ConflictException, Injectable, OnModuleInit, UnauthorizedException } from '@nestjs/common';
-import { AuthUserResolver } from 'core/auth/auth-user-resolver.interface';
-import { UserResolverRegistry } from 'core/auth/user-resolver.registry';
+import { Injectable, OnModuleInit } from '@nestjs/common';
+
+import { AuthPrincipal, AuthPrincipalResolver } from 'core/auth/auth-principal.interface';
+import { AuthPrincipalService } from 'core/auth/auth-principal.service';
+import { PasswordService } from 'core/auth/password.service';
+import { AppException } from 'core/exceptions/app.exception';
 import { Role } from 'domain/enums/role.enum';
-import { RefreshTokenService } from 'modules/refresh-tokens/services/refresh-token.service';
-import { CacheKeys, CacheService } from 'infrastructure/cache';
-import { Translator } from 'infrastructure/i18n';
-import { Visibility } from 'infrastructure/storage/core/enums/visibility.enum';
-import { MulterAdapter, MulterFile } from 'infrastructure/storage/http/multer.adapter';
-import { StorageService } from 'infrastructure/storage/service/storage.service';
+import { StorageService, UploadInput, Visibility } from 'infrastructure/storage';
+import { SessionService } from 'modules/sessions/services/session.service';
+
 import { AdminResponseDto } from '../dto/admin-response.dto';
-import { UpdateMeDto } from '../dto/update-me.dto';
+import { UpdateAdminMeDto } from '../dto/update-admin-me.dto';
 import { AdminEntity } from '../entities/admin.entity';
 import { AdminRepository } from '../repositories/admin.repository';
 
-/**
- * Public face of the Admin module. Exposes only the methods other
- * modules (and the JwtAuthGuard) need; never leaks the repository.
- *
- * Registers itself with UserResolverRegistry on module init so the
- * guard can hydrate the principal for ADMIN tokens.
- */
 @Injectable()
-export class AdminService implements OnModuleInit, AuthUserResolver<AdminEntity> {
+export class AdminService implements AuthPrincipalResolver, OnModuleInit {
   constructor(
     private readonly adminRepository: AdminRepository,
-    private readonly userResolvers: UserResolverRegistry,
+    private readonly passwordService: PasswordService,
+    private readonly sessionService: SessionService,
     private readonly storageService: StorageService,
-    private readonly translator: Translator,
-    private readonly refreshTokenService: RefreshTokenService,
-    private readonly cacheService: CacheService,
+    private readonly principals: AuthPrincipalService,
   ) {}
 
   onModuleInit(): void {
-    this.userResolvers.register(Role.ADMIN, this);
+    this.principals.register(Role.ADMIN, this);
   }
 
-  findByIdForAuth(id: number): Promise<AdminEntity | null> {
-    return this.adminRepository.findById(id);
-  }
-
-  findByUsername(username: string): Promise<AdminEntity | null> {
-    return this.adminRepository.findByUsername(username);
-  }
-
-  private async findByIdOrFail(id: number): Promise<AdminEntity> {
+  async findPrincipalById(id: number): Promise<AuthPrincipal | null> {
     const admin = await this.adminRepository.findById(id);
-    if (!admin) {
-      throw new UnauthorizedException(this.translator.tr('admin.errors.invalid_credentials'));
-    }
+    if (!admin) return null;
+    const { isActive, passwordChangedAt } = admin;
+    return { id, role: Role.ADMIN, isActive, tokensValidFrom: toUnixSeconds(passwordChangedAt) };
+  }
+
+  async findByIdOrFail(id: number): Promise<AdminEntity> {
+    const admin = await this.adminRepository.findById(id);
+    if (!admin) throw AppException.notFound('admin.errors.not_found');
     return admin;
   }
 
-  /** Drops the cached auth principal so a mutation reflects on the next request. */
-  private invalidateAuthCache(id: number): Promise<void> {
-    return this.cacheService.delete(CacheKeys.authUser(Role.ADMIN, id));
+  /** The admin these credentials belong to, or null. */
+  async findByCredentials(username: string, password: string): Promise<AdminEntity | null> {
+    const admin = await this.adminRepository.findWithPassword({ username });
+    const isValid = await this.passwordService.verify(password, admin?.passwordHash);
+    return isValid ? admin : null;
   }
 
-  async resolvePhotoUrl(key: string | null): Promise<string | null> {
-    if (!key) return null;
-    const { url } = await this.storageService.getAccessUrl(key);
-    return url;
+  /**
+   * Updates the profile, the credentials, or both. New credentials need the current
+   * password and sign the admin out everywhere.
+   */
+  async updateMe(id: number, dto: UpdateAdminMeDto): Promise<AdminEntity> {
+    const { currentPassword, password, ...profile } = dto;
+    const isChangingCredentials = profile.username !== undefined || password !== undefined;
+    if (isChangingCredentials) await this.assertCurrentPassword(id, currentPassword);
+    if (profile.username) await this.assertUsernameFree(profile.username, id);
+
+    await this.adminRepository.update(id, {
+      ...profile,
+      ...(password && {
+        passwordHash: await this.passwordService.hash(password),
+        passwordChangedAt: new Date(),
+      }),
+    });
+    if (isChangingCredentials) {
+      await this.principals.invalidate(Role.ADMIN, id);
+      await this.sessionService.closeAll(Role.ADMIN, id);
+    }
+    return this.findByIdOrFail(id);
   }
 
-  async buildResponseDto(admin: AdminEntity): Promise<AdminResponseDto> {
-    const photoUrl = await this.resolvePhotoUrl(admin.photoKey);
-    return AdminResponseDto.fromEntity(admin, photoUrl);
-  }
-
-  async uploadPhoto(admin: AdminEntity, file: MulterFile): Promise<AdminEntity> {
-    // Reload a managed row: under the Redis auth cache the principal is a plain
-    // JSON object without entity prototype, so writes must target a fresh entity.
-    const current = await this.findByIdOrFail(admin.id);
-
-    const stored = await this.storageService.upload(MulterAdapter.toUploadInput(file), {
+  async updatePhoto(id: number, photo: UploadInput | undefined): Promise<AdminEntity> {
+    const { photoKey: previousKey } = await this.findByIdOrFail(id);
+    const { key: photoKey } = await this.storageService.upload(photo, {
       visibility: Visibility.PUBLIC,
       folder: 'avatars/admins',
     });
 
-    if (current.photoKey) {
-      await this.storageService.delete(current.photoKey).catch(() => undefined);
-    }
-
-    const saved = await this.adminRepository.mergeAndSave(current, { photoKey: stored.key });
-    await this.invalidateAuthCache(saved.id);
-    return saved;
+    await this.adminRepository.update(id, { photoKey });
+    await this.storageService.discard(previousKey);
+    return this.findByIdOrFail(id);
   }
 
-  /**
-   * Single update entry point for an authenticated admin's own row.
-   * Accepts any subset of profile fields. When `username` or `password`
-   * is being changed, `currentPassword` must be provided and verified.
-   *
-   * Strategy:
-   *   - DTO + ValidationPipe handle structural checks (presence, type,
-   *     length, conditional `currentPassword`).
-   *   - This service handles only **business** rules — uniqueness and
-   *     password verification — both require DB or computation.
-   *   - `mergeAndSave` applies the remaining fields uniformly.
-   */
-  async updateMe(admin: AdminEntity, dto: UpdateMeDto): Promise<AdminEntity> {
-    const isChangingCredentials = dto.username !== undefined || dto.password !== undefined;
-
-    // Reload as a managed entity carrying the password hash. The principal from
-    // the auth guard omits the password (select:false) and, under the Redis
-    // cache, is a plain object without entity methods — so the credential check
-    // and the @BeforeUpdate hash hook must run against a freshly loaded row.
-    const current = await this.adminRepository.findByIdWithPassword(admin.id);
-    if (!current) {
-      throw new UnauthorizedException(this.translator.tr('admin.errors.invalid_credentials'));
-    }
-
-    if (isChangingCredentials) {
-      // DTO already guaranteed currentPassword is a non-empty string here.
-      const valid = await current.checkPassword(dto.currentPassword!);
-      if (!valid) {
-        throw new UnauthorizedException(
-          this.translator.tr('admin.errors.current_password_incorrect'),
-        );
-      }
-    }
-
-    if (dto.username !== undefined && dto.username !== current.username) {
-      const existing = await this.adminRepository.findByUsername(dto.username);
-      if (existing && existing.id !== current.id) {
-        throw new ConflictException(this.translator.tr('admin.errors.username_taken'));
-      }
-    }
-
-    // Drop non-column fields (e.g. currentPassword) before merging onto the entity.
-    const { currentPassword: _currentPassword, ...changes } = dto;
-
-    const saved = await this.adminRepository.mergeAndSave(current, changes);
-
-    if (isChangingCredentials) {
-      // Rotated credentials kill every active session.
-      await this.refreshTokenService.revokeAllForUser(admin.id, Role.ADMIN);
-    }
-    // Always drop the cached principal so any profile/credential change takes
-    // effect on the next request rather than after the cache TTL.
-    await this.invalidateAuthCache(admin.id);
-
-    return saved;
+  async buildResponseDto(admin: AdminEntity): Promise<AdminResponseDto> {
+    const photo = admin.photoKey ? await this.storageService.getAccessUrl(admin.photoKey) : null;
+    return AdminResponseDto.fromEntity(admin, photo?.url ?? null);
   }
+
+  private async assertCurrentPassword(id: number, password: string | undefined): Promise<void> {
+    if (!password) throw AppException.badRequest('admin.errors.current_password_required');
+
+    const admin = await this.adminRepository.findWithPassword({ id });
+    if (!(await this.passwordService.verify(password, admin?.passwordHash))) {
+      throw AppException.forbidden('admin.errors.current_password_incorrect');
+    }
+  }
+
+  private async assertUsernameFree(username: string, ownId: number): Promise<void> {
+    if (await this.adminRepository.existsByUsername(username, ownId)) {
+      throw AppException.conflict('admin.errors.username_taken');
+    }
+  }
+}
+
+function toUnixSeconds(date: Date | null): number | undefined {
+  return date ? Math.floor(date.getTime() / 1000) : undefined;
 }

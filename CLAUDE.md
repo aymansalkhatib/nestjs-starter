@@ -1,50 +1,108 @@
-# nestjs-starter
+# CLAUDE.md: nestjs-starter
 
-Stack: NestJS 11, TypeORM 0.3, PostgreSQL.
-Purpose: reusable base project. TODO(per-project): replace this header and the purpose line with the new project's name and scope.
+REST API base project: NestJS 12 (CommonJS), TypeORM 1, PostgreSQL, Node 24+.
+TODO(per-project): replace this paragraph with what the project does.
+
+This file is the map. Detailed rules live in `.claude/rules/` and load on their own
+when you work on matching files (architecture, api, database, i18n, testing,
+code-style; security always). ESLint and the scripts below enforce the mechanical
+ones. When a rule and a request conflict, say so instead of picking one silently.
 
 ## Commands
-- dev: `npm run start:dev`
-- build: `npm run build`
-- lint: `npm run lint`
-- format: `npm run format`
-- test: `npm run test`
-- i18n sync: `npm run i18n:sync`
-- migration: `npm run migration:{generate,run,revert,show}` (generate takes `-- src/database/migrations/<Name>`)
-- seed: `npm run seed:dev`
 
-## Skills
-- Scaffold feature module → @.claude/skills/init-feature-module/SKILL.md
-- Add endpoint → @.claude/skills/add-endpoint/SKILL.md
-- Add entity + repository + migration → @.claude/skills/add-entity/SKILL.md
-- Add mirrored ar/en i18n keys → @.claude/skills/add-i18n-keys/SKILL.md
-- Add role-scoped controller → @.claude/skills/add-protected-controller/SKILL.md
-- Generate Postman collection → @.claude/skills/generate-postman-collection/SKILL.md
-- Naming conventions → @.claude/skills/naming-conventions/SKILL.md
-- Comments → @.claude/skills/comments/SKILL.md
+| Command | When |
+|---|---|
+| `docker compose up -d` | Postgres and Redis for development and e2e tests |
+| `npm run start:dev` | the API in watch mode; pending migrations run on boot |
+| `npm run check` | definition of done: format, lint, types, translations, Postman, unit tests |
+| `npm run test:e2e` | the real app against the real database |
+| `npm run migration:generate -- AddOrders` | after changing an entity |
+| `npm run migration:check` | proves that the migrations match the entities |
+| `npm run i18n:sync` | after editing `translations/*.json` |
+| `npm run postman:sync` | after editing a module's Postman collection |
+| `npm run seed:dev` / `npm run db:reset` | sample data / start over from an empty schema |
 
-## Hard rules
-- Module ownership: entity X lives in `modules/<x-plural>/`, including its `admin-<x>.controller.ts`. `modules/admins/` is the Admin entity only.
-- Module layout: flat `controllers/ dto/ entities/ enums/ repositories/ services/` siblings. Never nest under `api/application/domain/infrastructure`.
-- Layering: cross-feature reads go through the owning service, never its repository. Query builders live only in repositories.
-- Service split: at ~200 LOC, split by responsibility (see `UserService` for profile/CRUD vs. `UserAuthService` for the phone/OTP login flow; likewise `AdminService` / `AdminAuthService`).
-- FK delete: record-bearing tables `RESTRICT`; junction-ish `CASCADE`. Inactive entities use `is_active`, not hard delete.
-- Migrations: every migration starts with `await scopeToConnectionSchema(queryRunner);`. `synchronize` is OFF.
-- i18n: edit JSON under `src/infrastructure/i18n/translations/{ar,en}/`, then `npm run i18n:sync`. `translation-keys.ts` is auto-generated.
-- Errors: throw Nest built-ins with translated messages. Catch only to translate a DB constraint into a domain exception (see `CityService.deleteForAdmin` mapping a Postgres FK violation `23503` to a `ConflictException`).
-- Path aliases: `core/* domain/* infrastructure/* modules/* shared/*`. Import order: nest/3rd-party → core → domain → infrastructure → modules → shared → relative.
-- English-only identifiers, file names, comments. User-facing strings via i18n.
+## Map
 
-## Don't
-- Don't add `Logger` fields, `console.log`, or defensive `try/catch` in business logic.
-  `Logger` is allowed only at four structurally necessary sites:
-  1. Infrastructure filters (e.g. `GlobalExceptionFilter`) — last-resort error logging.
-  2. External-service catch sites where a soft-failure is architecturally required (e.g. `OtpService` WhatsApp dispatch).
-  3. Security-event calls (e.g. refresh-token reuse detection in `RefreshTokenService`).
-  4. Dev/stub providers (e.g. `StubWhatsAppNotifier`) that replace a real side-effect.
-  Never add Logger to plain services, repositories, controllers, or middleware.
-- Don't hand-edit `translation-keys.ts`.
-- Don't create `admin-x.controller.ts` inside `modules/admin/`.
-- Don't reach into another module's repository — go through its service.
-- Don't add fields, abstractions, or feature flags the current task doesn't require.
-- Don't run destructive git/db commands without explicit user confirmation.
+```
+src/
+├── main.ts, app.module.ts     startup, and the only file that knows every module
+├── bootstrap/                 configureApp(): security, body parsing, routes (also used by e2e)
+├── core/                      request pipeline, no feature knowledge
+│   ├── auth/                  AuthPrincipalService (who is calling), PasswordService
+│   ├── decorators/            @Protected, @Public, @CurrentUser + DTO validators
+│   ├── exceptions/            AppException, the filter that writes every error
+│   ├── guards/  interceptors/  middlewares/  pipes/
+│   └── pagination/            PaginationQueryDto, paginate(), mapPage()
+├── domain/                    base account entities, Role
+├── infrastructure/            one folder per outside concern, each with a README
+│   └── cache config database health i18n jwt notifications otp-sender redis storage throttle
+├── modules/                   features: admins areas cities otps sessions users
+├── database/migrations/       generated by migration:generate
+├── scripts/seed/              seed.script.ts, the ordered list of seeders
+└── shared/utils/              pure functions
+test/     end-to-end tests      tools/   i18n, Postman and migration scripts
+env/      .env.development, .env.test (committed), .env.production.example
+```
+
+Reference modules, copy their shape: `cities` (lookup with admin CRUD), `areas`
+(foreign key, filters, pagination), `users` (accounts, own profile, admin side).
+
+## Non-negotiables
+
+1. **Module layout**: flat `controllers/ dto/ entities/ enums/ repositories/ services/
+   seeders/ postman/` inside `src/modules/<plural>/`. Everything about an entity lives
+   there, its admin endpoints included.
+2. **Layers**: controller → service → repository. Only repositories touch TypeORM.
+   Another module is reached through its service, never its repository.
+3. **One response shape**: `{ data }`, `{ data, pagination }`, or 204 with no body.
+4. **One error shape**: `throw AppException.notFound('city.errors.not_found')`. The key
+   gives the translated message and the code `CITY_NOT_FOUND`. No Nest exceptions.
+5. **Closed by default**: every route needs a token. `@Public()` opens one,
+   `@Protected(Role.X)` limits one. One controller per audience.
+6. **DTOs** in, response DTOs out: never return an entity.
+7. **Text for people** goes through i18n, in Arabic and English.
+8. **Schema changes** are migrations. `synchronize` stays off everywhere.
+9. **Generated files** (`translation-keys.ts`, `postman/*.json`, `package-lock.json`)
+   are never edited: change the source, run the script.
+10. **Done** means `npm run check` and `npm run test:e2e` pass and new behavior has a test.
+
+## Naming
+
+| File | Declares | Example |
+|---|---|---|
+| `<plural>.module.ts` | `<Plural>Module` | `CitiesModule` |
+| `<audience>-<name>.controller.ts` | `<Audience><Name>Controller` | `AdminCityController` at `admin/cities` |
+| `<name>.controller.ts` | `<Name>Controller` (public) | `CityController` at `cities` |
+| `<name>.service.ts`, `<name>.repository.ts` | `<Name>Service`, `<Name>Repository` | `CityService` |
+| `create-<name>.dto.ts`, `update-<name>.dto.ts` | `Create<Name>Dto`, `Update<Name>Dto` | `UpdateCityDto` |
+| `list-<plural>-query.dto.ts` | `List<Plural>QueryDto` | `ListAreasQueryDto` |
+| `<name>-response.dto.ts` | `<Name>ResponseDto` | `CityResponseDto` |
+| `<name>.entity.ts` | `<Name>Entity`, table `<plural>` | `CityEntity`, `cities` |
+| `<name>.seeder.ts` | `seed<Plural>()` | `seedCities()` |
+| `<thing>.util.ts` | pure functions | `sha256()` |
+
+Files are kebab-case, tables and columns snake_case (derived, never typed).
+Methods: `.claude/rules/architecture.md`.
+
+## Workflows (skills)
+
+| Skill | Use |
+|---|---|
+| `/start-project` | turn this starter into a new project |
+| `/init-feature-module` | a new module, from entity to tests |
+| `/add-endpoint` | a route in an existing module, with its controller if needed |
+| `/add-entity` | a table in an existing module |
+| `/add-i18n-keys` | texts in both languages |
+| `/generate-postman-collection` | the Postman collection of a module |
+| `/circular-deps` | two modules that import each other |
+| `/review` | review changes against these rules (read-only subagent) |
+| `/upgrade-deps` | packages, step by step |
+
+## Guardrails (hooks in .claude/settings.json)
+
+- Edits to generated files are blocked with directions.
+- Every edited file is formatted.
+- When you finish a turn with code changes, the type checker and ESLint run, and
+  their findings come back to you.
+- `env/*.local` and `env/.env.production` are unreadable.

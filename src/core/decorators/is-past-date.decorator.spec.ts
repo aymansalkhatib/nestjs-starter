@@ -1,28 +1,34 @@
-import 'reflect-metadata';
-import { plainToInstance } from 'class-transformer';
-import { validateSync } from 'class-validator';
+import { validateDto } from 'test-utils/test-helpers';
+
+import { IsFutureDate } from './is-future-date.decorator';
 import { IsPastDate } from './is-past-date.decorator';
 
 class Dto {
   @IsPastDate()
-  d!: unknown;
+  past: unknown;
+
+  @IsFutureDate()
+  future: unknown;
 }
 
-function errorsFor(value: unknown): number {
-  return validateSync(plainToInstance(Dto, { d: value })).length;
-}
+describe('IsPastDate and IsFutureDate', () => {
+  beforeAll(() => jest.useFakeTimers({ now: new Date('2026-06-15T12:00:00Z') }));
+  afterAll(() => jest.useRealTimers());
 
-describe('IsPastDate', () => {
-  it('accepts a Date strictly in the past', () => {
-    expect(errorsFor(new Date('2000-01-01T00:00:00.000Z'))).toBe(0);
+  const sidesOf = (date: unknown) => {
+    const { invalidFields } = validateDto(Dto, { past: date, future: date });
+    return ['past', 'future'].filter((side) => !invalidFields.includes(side));
+  };
+
+  it.each([new Date('2026-06-15T11:59:59Z'), '2026-06-14'])('takes %p as past', (date) => {
+    expect(sidesOf(date)).toEqual(['past']);
   });
 
-  it('rejects a future Date', () => {
-    expect(errorsFor(new Date(Date.now() + 86_400_000))).toBeGreaterThan(0);
+  it.each([new Date('2026-06-15T12:00:01Z'), '2026-06-16'])('takes %p as future', (date) => {
+    expect(sidesOf(date)).toEqual(['future']);
   });
 
-  it('rejects a non-Date value (no coercion of its own)', () => {
-    expect(errorsFor('2000-01-01')).toBeGreaterThan(0);
-    expect(errorsFor(new Date('invalid'))).toBeGreaterThan(0);
+  it.each(['2026-06-15', new Date('invalid'), 0, null])('takes %p as neither', (date) => {
+    expect(sidesOf(date)).toEqual([]);
   });
 });

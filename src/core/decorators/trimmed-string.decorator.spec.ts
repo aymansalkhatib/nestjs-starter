@@ -1,50 +1,36 @@
-import 'reflect-metadata';
-import { plainToInstance } from 'class-transformer';
-import { validateSync } from 'class-validator';
+import { IsOptional } from 'class-validator';
+
+import { validateDto } from 'test-utils/test-helpers';
+
 import { TrimmedString } from './trimmed-string.decorator';
 
-class DefaultDto {
+class Dto {
+  @TrimmedString({ min: 2, max: 5 })
+  code: string;
+}
+
+class OptionalDto {
+  @IsOptional()
   @TrimmedString({ max: 5 })
-  value!: unknown;
-}
-
-class OptionalEmptyDto {
-  @TrimmedString({ allowEmpty: true })
-  value!: unknown;
-}
-
-class NoTrimDto {
-  @TrimmedString({ trim: false })
-  value!: unknown;
+  note?: string | null;
 }
 
 describe('TrimmedString', () => {
-  it('trims surrounding whitespace before validating', () => {
-    const dto = plainToInstance(DefaultDto, { value: '  abc  ' });
-    expect(dto.value).toBe('abc');
-    expect(validateSync(dto)).toHaveLength(0);
+  it('trims before checking the length', () => {
+    expect(validateDto(Dto, { code: '  abcde ' })).toEqual({
+      dto: { code: 'abcde' },
+      invalidFields: [],
+    });
   });
 
-  it('rejects a value that is empty after trimming', () => {
-    expect(validateSync(plainToInstance(DefaultDto, { value: '   ' })).length).toBeGreaterThan(0);
+  it.each(['a', 'abcdef', '   ', '', null, undefined, 42, { a: 1 }])('rejects %p', (code) => {
+    expect(validateDto(Dto, { code }).invalidFields).toEqual(['code']);
   });
 
-  it('enforces the max length on the trimmed value', () => {
-    expect(validateSync(plainToInstance(DefaultDto, { value: 'toolong' })).length).toBeGreaterThan(
-      0,
-    );
-  });
-
-  it('rejects non-string input', () => {
-    expect(validateSync(plainToInstance(DefaultDto, { value: 123 })).length).toBeGreaterThan(0);
-  });
-
-  it('allows empty strings when allowEmpty is set', () => {
-    expect(validateSync(plainToInstance(OptionalEmptyDto, { value: '' }))).toHaveLength(0);
-  });
-
-  it('preserves whitespace when trim is disabled', () => {
-    const dto = plainToInstance(NoTrimDto, { value: ' keep ' });
-    expect(dto.value).toBe(' keep ');
+  it('reads blank text in an optional field as null', () => {
+    expect(validateDto(OptionalDto, { note: '  ' })).toEqual({
+      dto: { note: null },
+      invalidFields: [],
+    });
   });
 });

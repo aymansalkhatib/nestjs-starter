@@ -1,65 +1,36 @@
-import { ThrottlerGuard } from '@nestjs/throttler';
-import { ThrottlerRequest } from '@nestjs/throttler/dist/throttler.guard.interface';
+import { Reflector } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerRequest } from '@nestjs/throttler';
+
 import { createExecutionContext } from 'test-utils/test-helpers';
-import {
-  AppThrottlerGuard,
-  AUTH_THROTTLE_METADATA,
-  UPLOAD_THROTTLE_METADATA,
-} from './app-throttler.guard';
 
-type Handleable = { handleRequest: (r: ThrottlerRequest) => Promise<boolean> };
+import { AppThrottlerGuard } from './app-throttler.guard';
+import { ThrottlerName } from './throttle.decorators';
 
-function invoke(guard: AppThrottlerGuard, name: string): Promise<boolean> {
-  const request = {
-    throttler: { name },
-    context: createExecutionContext(),
-  } as unknown as ThrottlerRequest;
-  return (guard as unknown as Handleable).handleRequest(request);
-}
+type Handler = { handleRequest(request: ThrottlerRequest): Promise<boolean> };
 
 describe('AppThrottlerGuard', () => {
-  let guard: AppThrottlerGuard;
-  let reflector: { getAllAndOverride: jest.Mock };
-  let superHandle: jest.SpyInstance;
+  const applyBudget = jest
+    .spyOn(ThrottlerGuard.prototype as unknown as Handler, 'handleRequest')
+    .mockResolvedValue(true);
 
-  beforeEach(() => {
-    reflector = { getAllAndOverride: jest.fn().mockReturnValue(false) };
-    guard = Object.create(AppThrottlerGuard.prototype) as AppThrottlerGuard;
-    (guard as unknown as { reflector: typeof reflector }).reflector = reflector;
-    // handleRequest is protected on ThrottlerGuard — cast the prototype to spy on it.
-    const proto = ThrottlerGuard.prototype as unknown as Handleable;
-    superHandle = jest.spyOn(proto, 'handleRequest').mockResolvedValue(true);
-  });
+  beforeEach(() => applyBudget.mockClear());
 
-  afterEach(() => jest.restoreAllMocks());
+  it.each([
+    [undefined, ThrottlerName.DEFAULT],
+    [ThrottlerName.AUTH, ThrottlerName.AUTH],
+    [ThrottlerName.UPLOAD, ThrottlerName.UPLOAD],
+  ])('on a route marked %p, applies the %s budget alone', async (marker, expected) => {
+    const reflector = { getAllAndOverride: () => marker } as unknown as Reflector;
+    const guard = new AppThrottlerGuard([], {} as never, reflector) as unknown as Handler;
 
-  it('lets non-active throttlers pass through without rate-limiting', async () => {
-    // Unmarked route → active throttler is "default"; the "auth" budget is skipped.
-    await expect(invoke(guard, 'auth')).resolves.toBe(true);
-    expect(superHandle).not.toHaveBeenCalled();
-  });
+    const names = Object.values(ThrottlerName);
+    for (const [limit, name] of names.entries()) {
+      const request = { throttler: { name, limit }, context: createExecutionContext() };
+      await guard.handleRequest(request as unknown as ThrottlerRequest);
+    }
 
-  it('runs the default throttler for an unmarked route', async () => {
-    await invoke(guard, 'default');
-    expect(superHandle).toHaveBeenCalledTimes(1);
-  });
-
-  it('activates only the auth throttler when @AuthThrottle() is present', async () => {
-    reflector.getAllAndOverride.mockImplementation(
-      (key: string) => key === AUTH_THROTTLE_METADATA,
-    );
-    await invoke(guard, 'default');
-    expect(superHandle).not.toHaveBeenCalled();
-
-    await invoke(guard, 'auth');
-    expect(superHandle).toHaveBeenCalledTimes(1);
-  });
-
-  it('activates only the upload throttler when @UploadThrottle() is present', async () => {
-    reflector.getAllAndOverride.mockImplementation(
-      (key: string) => key === UPLOAD_THROTTLE_METADATA,
-    );
-    await invoke(guard, 'upload');
-    expect(superHandle).toHaveBeenCalledTimes(1);
+    // Always under the name `default`, which gives the headers their standard names.
+    const applied = applyBudget.mock.calls.map(([{ throttler }]) => throttler);
+    expect(applied).toEqual([{ name: 'default', limit: names.indexOf(expected) }]);
   });
 });

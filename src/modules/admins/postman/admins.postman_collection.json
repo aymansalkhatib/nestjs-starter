@@ -1,14 +1,14 @@
 {
   "info": {
     "_postman_id": "b3a4e5f1-2c7d-4f8a-9b6e-1d2e3f4a5b6c",
-    "name": "Admin Management",
-    "description": "## Admins\n\n### Base URL\n`{{base_url}}/api/v1`\n\n### Authentication\nProtected endpoints require `Authorization: Bearer {{admin_access_token}}`.\n\n### Environment Variables\n| Variable | Description |\n|---|---|\n| `base_url` | API base URL |\n| `admin_access_token` | Admin JWT (auto-set on login) |\n| `admin_refresh_token` | Admin refresh token (auto-set on login) |",
+    "name": "Admins",
+    "description": "Sign-in with a username and a password, and the profile of the signed-in admin.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
       "name": "Auth",
-      "description": "Public auth endpoints for admin sign-in.",
+      "description": "Public sign-in.",
       "item": [
         {
           "name": "Login",
@@ -18,26 +18,30 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"Admin@12345\"\n}",
-              "options": { "raw": { "language": "json" } }
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": {
               "raw": "{{base_url}}/api/v1/auth/admin/login",
               "host": ["{{base_url}}"],
               "path": ["api", "v1", "auth", "admin", "login"]
             },
-            "description": "### Auth\nNone — public.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| username | string | YES | Admin username, 3–64 chars. |\n| password | string | YES | Admin password, 8–128 chars. |\n\n### Notes\nOn success, the test script saves `accessToken` and `refreshToken` into environment variables keyed by role (auto-detected from the response payload `user.role`).\n\n### Errors\n| Code | Reason |\n|---|---|\n| 401 | Invalid credentials |\n| 422 | Validation failed |\n| 429 | Auth throttle exceeded |"
+            "description": "### Auth\nNone: public.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| username | string | YES | Up to 64 characters |\n| password | string | YES | Up to 128 characters |\n\n### Notes\nSaves both tokens in the environment.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 401 | `ADMIN_INVALID_CREDENTIALS` | Wrong username or password |\n| 401 | `AUTH_ACCOUNT_DISABLED` | The account is not active |\n| 429 | `TOO_MANY_REQUESTS` | Rate limit reached |"
           },
-          "response": [],
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "const r = pm.response.json();",
-                  "const p = r?.data || r;",
-                  "const role = (p?.user?.role || 'user').toString().toLowerCase();",
-                  "if (p?.accessToken)  pm.environment.set(`${role}_access_token`,  p.accessToken);",
-                  "if (p?.refreshToken) pm.environment.set(`${role}_refresh_token`, p.refreshToken);"
+                  "const { data } = pm.response.json();",
+                  "const role = data?.role ?? data?.user?.role;",
+                  "if (role && data.accessToken) {",
+                  "  pm.environment.set(`${role}_access_token`, data.accessToken);",
+                  "  pm.environment.set(`${role}_refresh_token`, data.refreshToken);",
+                  "}"
                 ],
                 "type": "text/javascript"
               }
@@ -48,38 +52,76 @@
     },
     {
       "name": "Profile",
-      "description": "Admin self-profile endpoints. All routes require an admin access token.",
+      "description": "The signed-in admin.",
       "item": [
+        {
+          "name": "Find Me",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/admin/me",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "admin", "me"]
+            },
+            "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\nNone.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |"
+          }
+        },
         {
           "name": "Update Me",
           "request": {
             "method": "PATCH",
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{admin_access_token}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
             },
             "header": [],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"firstName\": \"Admin\",\n  \"lastName\": \"User\",\n  \"phone\": \"+963944123456\",\n  \"username\": null,\n  \"password\": null,\n  \"currentPassword\": null\n}",
-              "options": { "raw": { "language": "json" } }
+              "raw": "{\n  \"firstName\": \"Ayman\",\n  \"lastName\": \"Al-Khatib\",\n  \"phone\": \"+963944123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": {
               "raw": "{{base_url}}/api/v1/admin/me",
               "host": ["{{base_url}}"],
               "path": ["api", "v1", "admin", "me"]
             },
-            "description": "### Auth\nBearer `{{admin_access_token}}` — required (Admin role).\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| firstName | string | Optional | 1–100 chars. Personal name characters only. |\n| lastName | string | Optional | 1–100 chars. Personal name characters only. |\n| phone | string \\| null | Optional | Syrian phone, normalized to international form. |\n| username | string | Optional | 3–64 chars. |\n| password | string | Optional | 8–128 chars. |\n| currentPassword | string | Conditional | **Required** when `username` or `password` is provided. |\n\n### Validation\n| Field | Rule |\n|---|---|\n| firstName / lastName | name-character regex (`@IsName`) |\n| phone | Syrian phone (`@SyriaPhone`) |\n| currentPassword | required iff `username` or `password` is set |\n\n### Notes\nUndefined fields are skipped (no change). Send `null` only for nullable fields (`phone`) to clear them. To change credentials, include `currentPassword`.\n\n### Errors\n| Code | Reason |\n|---|---|\n| 401 | Missing/expired access token or wrong `currentPassword` |\n| 403 | Insufficient role |\n| 409 | `username` already taken |\n| 422 | Validation failed |"
-          },
-          "response": []
+            "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| firstName | string | Optional | Letters, up to 100 |\n| lastName | string | Optional | Letters, up to 100 |\n| phone | string \\| null | Optional | Mobile number; `null` clears it |\n| username | string | Optional | 3 to 64 characters. Needs `currentPassword` |\n| password | string | Optional | 8 characters to 72 bytes. Needs `currentPassword` |\n| currentPassword | string | Conditional | To change the username or the password |\n\n### Notes\nNew credentials sign the admin out everywhere.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 400 | `ADMIN_CURRENT_PASSWORD_REQUIRED` | `currentPassword` is missing |\n| 403 | `ADMIN_CURRENT_PASSWORD_INCORRECT` | `currentPassword` is wrong |\n| 409 | `ADMIN_USERNAME_TAKEN` | Another admin has this username |\n| 429 | `TOO_MANY_REQUESTS` | Rate limit reached |"
+          }
         },
         {
-          "name": "Upload Photo",
+          "name": "Update Photo",
           "request": {
             "method": "POST",
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{admin_access_token}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
             },
             "header": [],
             "body": {
@@ -89,7 +131,7 @@
                   "key": "photo",
                   "type": "file",
                   "src": [],
-                  "description": "Profile photo file. Allowed mime types and size limits are enforced by the storage layer (jpeg/png/webp; ~5MB)."
+                  "description": "png, jpg, jpeg or webp, up to 10MB"
                 }
               ]
             },
@@ -98,27 +140,8 @@
               "host": ["{{base_url}}"],
               "path": ["api", "v1", "admin", "me", "photo"]
             },
-            "description": "### Auth\nBearer `{{admin_access_token}}` — required (Admin role).\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| photo | file | YES | Single file upload (multipart/form-data). Replaces any existing photo. |\n\n### Notes\nReplaces the previous photo if one exists. Subject to the upload throttle.\n\n### Errors\n| Code | Reason |\n|---|---|\n| 401 | Missing/expired access token |\n| 403 | Insufficient role |\n| 413 | File too large |\n| 415 | Unsupported media type |\n| 429 | Upload throttle exceeded |"
-          },
-          "response": []
-        },
-        {
-          "name": "Find Me",
-          "request": {
-            "method": "GET",
-            "auth": {
-              "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{admin_access_token}}", "type": "string" }]
-            },
-            "header": [],
-            "url": {
-              "raw": "{{base_url}}/api/v1/admin/me",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "admin", "me"]
-            },
-            "description": "### Auth\nBearer `{{admin_access_token}}` — required (Admin role).\n\n### Input\nNone — reads the principal from the access token.\n\n### Errors\n| Code | Reason |\n|---|---|\n| 401 | Missing/expired access token |\n| 403 | Insufficient role |"
-          },
-          "response": []
+            "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| photo | file | YES | png, jpg, jpeg or webp, up to 10MB |\n\n### Notes\nTurned upright, shrunk and saved as JPEG. The previous photo is deleted.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 413 | `PAYLOAD_TOO_LARGE` | Over 25MB: reading stopped |\n| 422 | `STORAGE_FILE_REQUIRED` | No file in the `photo` field |\n| 422 | `STORAGE_FILE_TYPE_NOT_ALLOWED` | Another extension |\n| 422 | `STORAGE_FILE_TOO_LARGE` | Over 10MB |\n| 422 | `STORAGE_FILE_CONTENT_MISMATCH` | The content is not what the extension says |\n| 429 | `TOO_MANY_REQUESTS` | Rate limit reached |"
+          }
         }
       ]
     }

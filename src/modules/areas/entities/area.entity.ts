@@ -1,31 +1,34 @@
+import {
+  Column,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+  Unique,
+} from 'typeorm';
+
 import { CityEntity } from 'modules/cities/entities/city.entity';
-import { Column, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
 
-/**
- * Area lookup table.
- * Each area belongs to a city.
- * Seeded at bootstrap and can be managed by admins.
- * Other tables reference this table by id.
- */
-
-@Index('uq_areas_city_id_name_en', ['cityId', 'nameEn'], { unique: true })
-@Index('uq_areas_city_id_name_ar', ['cityId', 'nameAr'], { unique: true })
-@Entity({ name: 'areas' })
+@Entity('areas')
+@Unique(['cityId', 'nameEn'])
+@Unique(['cityId', 'nameAr'])
 export class AreaEntity {
   @PrimaryGeneratedColumn()
   id: number;
 
   @Index()
-  @Column({ type: 'int', name: 'city_id' })
+  @Column({ type: 'int' })
   cityId: number;
 
-  @Column({ type: 'varchar', length: 128, name: 'name_en' })
+  // RESTRICT (not CASCADE): deleting a city must not silently delete its areas.
+  @ManyToOne(() => CityEntity, { onDelete: 'RESTRICT' })
+  @JoinColumn()
+  city?: CityEntity;
+
+  @Column({ type: 'varchar', length: 128 })
   nameEn: string;
 
-  @Column({ type: 'varchar', length: 128, name: 'name_ar' })
+  @Column({ type: 'varchar', length: 128 })
   nameAr: string;
-
-  @ManyToOne(() => CityEntity, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'city_id' })
-  city?: CityEntity;
 }

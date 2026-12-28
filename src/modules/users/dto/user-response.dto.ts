@@ -1,20 +1,16 @@
-import { Gender } from 'domain/enums/gender.enum';
 import { Role } from 'domain/enums/role.enum';
-import { UserEntity } from '../entities/user.entity';
 
-/**
- * Public-facing shape of a user account. Built explicitly from
- * UserEntity so adding new columns does not silently leak them
- * into responses.
- */
+import { UserEntity } from '../entities/user.entity';
+import { Gender } from '../enums/gender.enum';
+
 export class UserResponseDto {
+  role: Role.USER;
   id: number;
-  role: Role.USER = Role.USER;
   phone: string;
   firstName: string | null;
   lastName: string | null;
   gender: Gender | null;
-  birthDate: Date | null;
+  birthDate: string | null;
   cityId: number | null;
   address: string | null;
   photoUrl: string | null;
@@ -23,21 +19,23 @@ export class UserResponseDto {
   createdAt: Date;
   updatedAt: Date;
 
-  static fromEntity(user: UserEntity, resolvedPhotoUrl?: string | null): UserResponseDto {
-    const dto = new UserResponseDto();
-    dto.id = user.id;
-    dto.phone = user.phone;
-    dto.firstName = user.firstName;
-    dto.lastName = user.lastName;
-    dto.gender = user.gender;
-    dto.birthDate = user.birthDate;
-    dto.cityId = user.cityId;
-    dto.address = user.address;
-    dto.photoUrl = resolvedPhotoUrl ?? null;
-    dto.isProfileCompleted = user.isProfileCompleted;
-    dto.isActive = user.isActive;
-    dto.createdAt = user.createdAt;
-    dto.updatedAt = user.updatedAt;
-    return dto;
+  /** Lists every field, so a new column stays private until it is added here. */
+  static fromEntity(user: UserEntity, photoUrl: string | null): UserResponseDto {
+    return {
+      role: Role.USER,
+      id: user.id,
+      phone: user.phone,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      gender: user.gender,
+      birthDate: user.birthDate,
+      cityId: user.cityId,
+      address: user.address,
+      photoUrl,
+      isProfileCompleted: user.isProfileCompleted,
+      isActive: user.isActive,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+    };
   }
 }

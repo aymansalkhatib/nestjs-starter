@@ -1,50 +1,45 @@
 import { z } from 'zod';
-import { Environment } from '../env.constant';
 
-const CORS_ALLOW_ANY = '*';
+import { Environment } from '../environment.enum';
 
-const CSV_LIST = (value: string): string[] =>
-  value
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter(Boolean);
+export const CORS_ALLOW_ANY = '*';
+
+// Compared with what the browser sends, letter by letter: a final slash would never match.
+const ORIGIN_PATTERN = /^(\*|[a-z][a-z\d+.-]*:\/\/[^/\s]+)$/;
 
 export const securitySchema = z.object({
-  // Comma-separated allowlist of origins. Use `*` to allow any origin (development only).
-  // Examples: `https://app.example.com,https://admin.example.com`
-  // Cross-validated by refineSecurityConfig: forbidden when NODE_ENV=production
-  // since `*` combined with credentials echoes the request Origin and lets any
-  // site send authenticated requests.
+  // Comma-separated origins, for example `https://app.example.com,https://admin.example.com`.
   CORS_ORIGINS: z
     .string()
-    .min(1)
-    .transform(CSV_LIST)
-    .pipe(z.array(z.string().min(1)).min(1)),
+    .transform((value) =>
+      value
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+    )
+    .pipe(
+      z
+        .array(z.string().regex(ORIGIN_PATTERN, 'write it like https://app.example.com, no path'))
+        .min(1),
+    ),
 
-  // Express `trust proxy` setting. Accepts boolean keywords, an integer (hops),
-  // or a CIDR/IP list. See: https://expressjs.com/en/guide/behind-proxies.html
+  // Express `trust proxy`: `true`, `false`, a number of hops, or a CIDR/IP list.
+  // https://expressjs.com/en/guide/behind-proxies.html
   TRUST_PROXY: z.string().default('loopback'),
 
-  // Max body size accepted by the JSON / urlencoded parsers (e.g. `1mb`, `512kb`).
-  // File uploads go through Multer, which has its own per-route limits.
+  // Largest JSON / urlencoded body, for example `1mb`. File uploads have their own limit.
   BODY_LIMIT: z.string().default('1mb'),
 });
 
-export const refineSecurityConfig = (
-  value: { NODE_ENV: Environment; CORS_ORIGINS?: string[] },
+export function refineSecurity(
+  env: z.infer<typeof securitySchema> & { NODE_ENV: Environment },
   ctx: z.RefinementCtx,
-): void => {
-  if (
-    value.NODE_ENV === Environment.PRODUCTION &&
-    value.CORS_ORIGINS?.includes(CORS_ALLOW_ANY)
-  ) {
+): void {
+  if (env.NODE_ENV === Environment.PRODUCTION && env.CORS_ORIGINS.includes(CORS_ALLOW_ANY)) {
     ctx.addIssue({
       code: 'custom',
       path: ['CORS_ORIGINS'],
-      message:
-        'CORS_ORIGINS must not contain "*" when NODE_ENV=production — wildcard with credentials echoes the request Origin and exposes authenticated endpoints to any site.',
+      message: 'list the allowed origins: "*" is not accepted in production',
     });
   }
-};
-
-export type SecurityConfig = z.infer<typeof securitySchema>;
+}

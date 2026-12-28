@@ -1,14 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { CreateCityDto } from '../dto/create-city.dto';
-import { UpdateCityDto } from '../dto/update-city.dto';
+import { DeepPartial, Not, Repository } from 'typeorm';
+
+import { updateById } from 'infrastructure/database';
+
 import { CityEntity } from '../entities/city.entity';
 
-/**
- * Internal data-access layer for cities. Stays scoped to CitiesModule —
- * external modules read the lookup through CityService.
- */
+type CityName = Pick<CityEntity, 'nameEn'> | Pick<CityEntity, 'nameAr'>;
+
 @Injectable()
 export class CityRepository {
   constructor(
@@ -21,35 +20,27 @@ export class CityRepository {
   }
 
   findById(id: number): Promise<CityEntity | null> {
-    return this.repo.findOne({ where: { id } });
+    return this.repo.findOneBy({ id });
   }
 
   existsById(id: number): Promise<boolean> {
-    return this.repo.exists({ where: { id } });
+    return this.repo.existsBy({ id });
   }
 
-  findByNameEn(nameEn: string): Promise<CityEntity | null> {
-    return this.repo.findOne({ where: { nameEn } });
+  /** `ignoredId` is the city being renamed: it may keep its own name. */
+  existsByName(name: CityName, ignoredId = 0): Promise<boolean> {
+    return this.repo.existsBy({ ...name, id: Not(ignoredId) });
   }
 
-  findByNameAr(nameAr: string): Promise<CityEntity | null> {
-    return this.repo.findOne({ where: { nameAr } });
+  create(data: DeepPartial<CityEntity>): Promise<CityEntity> {
+    return this.repo.save(this.repo.create(data));
   }
 
-  create(dto: CreateCityDto): CityEntity {
-    return this.repo.create(dto);
-  }
-
-  save(city: CityEntity): Promise<CityEntity> {
-    return this.repo.save(city);
-  }
-
-  mergeAndSave(city: CityEntity, dto: UpdateCityDto): Promise<CityEntity> {
-    this.repo.merge(city, dto);
-    return this.repo.save(city);
+  update(id: number, changes: Partial<CityEntity>): Promise<void> {
+    return updateById(this.repo, id, changes);
   }
 
   async deleteById(id: number): Promise<void> {
-    await this.repo.delete(id);
+    await this.repo.delete({ id });
   }
 }

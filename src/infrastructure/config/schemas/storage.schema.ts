@@ -1,58 +1,41 @@
 import { z } from 'zod';
 
+export enum StorageDriver {
+  LOCAL = 'local',
+  SUPABASE = 'supabase',
+}
+
 export const storageSchema = z.object({
-  STORAGE_DRIVER: z.enum(['local', 'supabase']).default('local'),
-  STORAGE_SIGNING_SECRET: z.string().min(32),
+  STORAGE_DRIVER: z.enum(StorageDriver).default(StorageDriver.LOCAL),
 
-  APP_URL: z.string().url().optional(),
   STORAGE_LOCAL_PATH: z.string().min(1).optional(),
+  // Signs the temporary links of private files.
+  STORAGE_LOCAL_SIGNING_SECRET: z.string().min(32).optional(),
 
-  STORAGE_SUPABASE_URL: z.string().url().optional(),
+  STORAGE_SUPABASE_URL: z.url().optional(),
   STORAGE_SUPABASE_SECRET_KEY: z.string().min(1).optional(),
   STORAGE_SUPABASE_BUCKET_PUBLIC: z.string().min(1).optional(),
   STORAGE_SUPABASE_BUCKET_PRIVATE: z.string().min(1).optional(),
 });
 
-const SUPABASE_REQUIRED_KEYS = [
-  'STORAGE_SUPABASE_URL',
-  'STORAGE_SUPABASE_SECRET_KEY',
-  'STORAGE_SUPABASE_BUCKET_PUBLIC',
-  'STORAGE_SUPABASE_BUCKET_PRIVATE',
-] as const;
+const REQUIRED_KEYS = {
+  [StorageDriver.LOCAL]: ['STORAGE_LOCAL_PATH', 'STORAGE_LOCAL_SIGNING_SECRET'],
+  [StorageDriver.SUPABASE]: [
+    'STORAGE_SUPABASE_URL',
+    'STORAGE_SUPABASE_SECRET_KEY',
+    'STORAGE_SUPABASE_BUCKET_PUBLIC',
+    'STORAGE_SUPABASE_BUCKET_PRIVATE',
+  ],
+} as const;
 
-export const refineStorageConfig = (
-  value: z.infer<typeof storageSchema>,
-  ctx: z.RefinementCtx,
-): void => {
-  if (value.STORAGE_DRIVER === 'local') {
-    if (!value.STORAGE_LOCAL_PATH) {
+export function refineStorage(env: z.infer<typeof storageSchema>, ctx: z.RefinementCtx): void {
+  for (const key of REQUIRED_KEYS[env.STORAGE_DRIVER]) {
+    if (!env[key]) {
       ctx.addIssue({
         code: 'custom',
-        path: ['STORAGE_LOCAL_PATH'],
-        message: 'STORAGE_LOCAL_PATH is required when STORAGE_DRIVER=local',
+        path: [key],
+        message: `required when STORAGE_DRIVER=${env.STORAGE_DRIVER}`,
       });
     }
-    if (!value.APP_URL) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['APP_URL'],
-        message: 'APP_URL is required when STORAGE_DRIVER=local (used for absolute file URLs)',
-      });
-    }
-    return;
   }
-
-  if (value.STORAGE_DRIVER === 'supabase') {
-    for (const key of SUPABASE_REQUIRED_KEYS) {
-      if (!value[key]) {
-        ctx.addIssue({
-          code: 'custom',
-          path: [key],
-          message: `${key} is required when STORAGE_DRIVER=supabase`,
-        });
-      }
-    }
-  }
-};
-
-export type StorageConfig = z.infer<typeof storageSchema>;
+}

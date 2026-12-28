@@ -1,12 +1,8 @@
-import * as crypto from 'crypto';
+import { randomBytes } from 'node:crypto';
 
 const DEFAULT_TOKEN_BYTES = 48;
 
-/**
- * Generates a cryptographically random opaque token suitable for refresh
- * tokens, password-reset links, API keys, etc. Default 48 bytes → 64-char
- * base64url string.
- */
-export function generateOpaqueToken(byteLength: number = DEFAULT_TOKEN_BYTES): string {
-  return crypto.randomBytes(byteLength).toString('base64url');
+/** Random opaque token (refresh tokens, reset links). 48 bytes encode to 64 base64url characters. */
+export function generateOpaqueToken(byteLength = DEFAULT_TOKEN_BYTES): string {
+  return randomBytes(byteLength).toString('base64url');
 }

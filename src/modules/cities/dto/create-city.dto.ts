@@ -1,18 +1,9 @@
-import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
-import { Translator } from 'infrastructure/i18n';
+import { TrimmedString } from 'core/decorators/trimmed-string.decorator';
 
-/**
- * DTO for creating a new city. Both English and Arabic names are required
- * and must be unique across all cities.
- */
 export class CreateCityDto {
-  @IsString({ message: Translator.trValMsg('common.validation.string.invalid') })
-  @IsNotEmpty({ message: Translator.trValMsg('common.validation.string.empty') })
-  @MaxLength(128, { message: Translator.trValMsg('common.validation.string.too_long') })
+  @TrimmedString({ max: 128 })
   nameEn: string;
 
-  @IsString({ message: Translator.trValMsg('common.validation.string.invalid') })
-  @IsNotEmpty({ message: Translator.trValMsg('common.validation.string.empty') })
-  @MaxLength(128, { message: Translator.trValMsg('common.validation.string.too_long') })
+  @TrimmedString({ max: 128 })
   nameAr: string;
 }

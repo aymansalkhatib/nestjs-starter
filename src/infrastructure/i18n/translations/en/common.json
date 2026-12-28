@@ -1,63 +1,73 @@
 {
-    "validation": {
-        "storage_file": {
-            "not_found": "The specified file does not exist.",
-            "not_found_multiple": "One or more of the specified files do not exist."
-        },
-        "id": {
-            "array": "{property} must be a list.",
-            "empty": "{property} cannot be empty.",
-            "integer": "{property} must be an integer.",
-            "positive": "{property} must be a positive number."
-        },
-        "string": {
-            "invalid": "{property} must be a string.",
-            "empty": "{property} cannot be empty.",
-            "too_short": "{property} is too short.",
-            "too_long": "{property} is too long."
-        },
-        "boolean": {
-            "invalid": "{property} must be true or false.",
-            "required": "{property} is required."
-        },
-        "phone": {
-            "invalid_syria": "{property} must be a valid Syrian phone number (MTN: 94, 95, 96 — Syriatel: 93, 98, 99)."
-        },
-        "greater_than": {
-            "invalid": "{property} must be greater than {related}."
-        },
-        "greater_than_or_equal": {
-            "invalid": "{property} must be greater than or equal to {related}."
-        },
-        "time": {
-            "invalid_format": "{property} must be a valid time in HH:mm format (00:00–23:59).",
-            "invalid_range": "{property} must be greater than {related}."
-        },
-        "enum": {
-            "invalid": "{property} has an invalid value."
-        },
-        "name": {
-            "invalid": "{property} may only contain Arabic or English letters and single spaces between words."
-        },
-        "date": {
-            "invalid": "{property} must be a valid date.",
-            "must_be_past": "{property} must be a date in the past.",
-            "must_be_utc_iso8601": "{property} must be an ISO-8601 UTC string ending with Z (e.g. 2026-04-28T10:30:00.000Z)."
-        },
-        "number": {
-            "invalid": "{property} must be an integer.",
-            "too_small": "{property} must be at least {min}.",
-            "too_large": "{property} must not exceed {max}."
-        },
-        "timezone": {
-            "invalid": "{property} must be a valid IANA timezone identifier (e.g. Asia/Damascus)."
-        },
-        "array": {
-            "invalid": "{property} must be a list.",
-            "too_large": "{property} must contain at most {max} items."
-        }
+  "validation": {
+    "required": "{property} is required.",
+    "unknown_field": "{property} is not a known field.",
+    "array": {
+      "invalid": "{property} must be a list.",
+      "too_large": "{property} must contain {max} or fewer items.",
+      "too_small": "{property} must contain {min} or more items."
     },
-    "errors": {
-        "too_many_requests": "Too many requests. Please try again later."
+    "boolean": {
+      "invalid": "{property} must be true or false."
+    },
+    "date": {
+      "must_be_date_only": "{property} must be a date in YYYY-MM-DD format, for example 1995-02-14.",
+      "must_be_future": "{property} must be a date in the future.",
+      "must_be_past": "{property} must be a date in the past.",
+      "must_be_utc_iso8601": "{property} must be a UTC date and time ending with Z, for example 2026-04-28T10:30:00.000Z."
+    },
+    "enum": {
+      "invalid": "{property} has an invalid value."
+    },
+    "greater_than": {
+      "invalid": "{property} must be greater than {related}."
+    },
+    "greater_than_or_equal": {
+      "invalid": "{property} must be greater than or equal to {related}."
+    },
+    "id": {
+      "invalid": "{property} must be a positive integer."
+    },
+    "name": {
+      "invalid": "{property} may only contain letters, with single spaces, hyphens or apostrophes between them."
+    },
+    "number": {
+      "invalid": "{property} must be an integer.",
+      "too_large": "{property} must not exceed {max}.",
+      "too_small": "{property} must be at least {min}."
+    },
+    "object": {
+      "invalid": "{property} does not have the expected structure."
+    },
+    "password": {
+      "too_long": "{property} is too long. Use up to 72 Latin characters, or about 36 in other alphabets."
+    },
+    "phone": {
+      "invalid": "{property} must be a valid mobile number."
+    },
+    "string": {
+      "invalid": "{property} must be text.",
+      "too_long": "{property} must be at most {max} characters long.",
+      "too_short": "{property} must be at least {min} characters long."
+    },
+    "time": {
+      "invalid_format": "{property} must be a time in HH:mm format, for example 08:30."
+    },
+    "timezone": {
+      "invalid": "{property} must be an IANA time zone, for example Asia/Damascus."
     }
+  },
+  "errors": {
+    "duplicate_record": "This record already exists.",
+    "forbidden": "You are not allowed to do this.",
+    "internal_error": "Something went wrong on our side. Please try again later.",
+    "invalid_data": "Some of the data sent is not valid.",
+    "invalid_request": "The request could not be read.",
+    "payload_too_large": "The request is larger than the server accepts.",
+    "related_record": "This record is linked to others, so the operation cannot be completed.",
+    "route_not_found": "This address does not exist.",
+    "service_unavailable": "The service is not available right now. Please try again later.",
+    "too_many_requests": "Too many requests. Please try again later.",
+    "validation_failed": "Some of the data sent is not valid."
+  }
 }

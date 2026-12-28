@@ -1,134 +1,66 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
 import { CityService } from 'modules/cities/services/city.service';
-import { createTranslatorMock } from 'test-utils/test-helpers';
+
 import { AreaEntity } from '../entities/area.entity';
 import { AreaRepository } from '../repositories/area.repository';
 import { AreaService } from './area.service';
 
-function area(over: Partial<AreaEntity> = {}): AreaEntity {
-  return { id: 1, cityId: 1, nameEn: 'Mezzeh', nameAr: 'المزة', ...over } as AreaEntity;
-}
-
 describe('AreaService', () => {
-  let repo: {
-    paginate: jest.Mock;
-    findById: jest.Mock;
-    existsById: jest.Mock;
-    findByCityAndNameEn: jest.Mock;
-    findByCityAndNameAr: jest.Mock;
-    create: jest.Mock;
-    save: jest.Mock;
-    mergeAndSave: jest.Mock;
-    deleteById: jest.Mock;
+  const area: AreaEntity = { id: 5, cityId: 1, nameEn: 'Center', nameAr: 'المركز' };
+  const repository = {
+    findPage: jest.fn(),
+    findById: jest.fn(),
+    existsByName: jest.fn(),
+    create: jest.fn((data: object) => Promise.resolve({ id: 5, ...data })),
+    update: jest.fn().mockResolvedValue(undefined),
+    deleteById: jest.fn().mockResolvedValue(undefined),
   };
-  let cityService: { assertExists: jest.Mock };
-  let service: AreaService;
-  const translator = createTranslatorMock();
+  const cityService = { assertExists: jest.fn() };
+  const service = new AreaService(
+    repository as unknown as AreaRepository,
+    cityService as unknown as CityService,
+  );
 
   beforeEach(() => {
-    repo = {
-      paginate: jest.fn(),
-      findById: jest.fn(),
-      existsById: jest.fn(),
-      findByCityAndNameEn: jest.fn().mockResolvedValue(null),
-      findByCityAndNameAr: jest.fn().mockResolvedValue(null),
-      create: jest.fn((d) => d),
-      save: jest.fn((a) => Promise.resolve(a)),
-      mergeAndSave: jest.fn((a, c) => Promise.resolve({ ...a, ...c })),
-      deleteById: jest.fn().mockResolvedValue(undefined),
-    };
-    cityService = { assertExists: jest.fn().mockResolvedValue(undefined) };
-    service = new AreaService(
-      repo as unknown as AreaRepository,
-      cityService as unknown as CityService,
-      translator,
+    jest.clearAllMocks();
+    repository.findById.mockResolvedValue(area);
+    repository.existsByName.mockResolvedValue(false);
+    cityService.assertExists.mockResolvedValue(undefined);
+  });
+
+  it('reports an area that does not exist', async () => {
+    repository.findById.mockResolvedValue(null);
+
+    await expect(service.findByIdOrFail(9)).rejects.toMatchObject({ code: 'AREA_NOT_FOUND' });
+    await expect(service.delete(9)).rejects.toMatchObject({ code: 'AREA_NOT_FOUND' });
+    expect(repository.deleteById).not.toHaveBeenCalled();
+  });
+
+  it('checks the city before anything else', async () => {
+    cityService.assertExists.mockRejectedValue(new Error('no such city'));
+
+    await expect(service.create(area)).rejects.toThrow('no such city');
+    await expect(service.update(5, { cityId: 9 })).rejects.toThrow('no such city');
+    expect(repository.existsByName).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['nameEn', 'AREA_NAME_EN_TAKEN'],
+    ['nameAr', 'AREA_NAME_AR_TAKEN'],
+  ])('refuses a %s already used in the city', async (field, code) => {
+    repository.existsByName.mockImplementation((_city: number, name: object) =>
+      Promise.resolve(field in name),
     );
+
+    await expect(service.create(area)).rejects.toMatchObject({ code });
   });
 
-  it('delegates list to the repository paginate', async () => {
-    repo.paginate.mockResolvedValue({ data: [], pagination: {} });
-    await service.list({ page: 1, limit: 10 } as never);
-    expect(repo.paginate).toHaveBeenCalled();
-  });
+  it('checks both names in the new city when an area moves', async () => {
+    await service.update(5, { cityId: 2 });
 
-  describe('findByIdOrFail', () => {
-    it('returns the area when present', async () => {
-      repo.findById.mockResolvedValue(area());
-      await expect(service.findByIdOrFail(1)).resolves.toMatchObject({ id: 1 });
-    });
-    it('throws 404 when missing', async () => {
-      repo.findById.mockResolvedValue(null);
-      await expect(service.findByIdOrFail(1)).rejects.toThrow(NotFoundException);
-    });
-  });
-
-  describe('validateCityAndArea', () => {
-    it('returns the area when it belongs to the city', async () => {
-      repo.findById.mockResolvedValue(area({ cityId: 7 }));
-      await expect(service.validateCityAndArea(1, 7)).resolves.toMatchObject({ id: 1 });
-    });
-    it('throws 404 when the area is missing', async () => {
-      repo.findById.mockResolvedValue(null);
-      await expect(service.validateCityAndArea(1, 7)).rejects.toThrow(NotFoundException);
-    });
-    it('throws 409 when the area is in a different city', async () => {
-      repo.findById.mockResolvedValue(area({ cityId: 2 }));
-      await expect(service.validateCityAndArea(1, 7)).rejects.toThrow(ConflictException);
-    });
-  });
-
-  describe('createForAdmin', () => {
-    it('validates the city then creates when names are free', async () => {
-      await service.createForAdmin({ cityId: 1, nameEn: 'Kafarsouseh', nameAr: 'كفرسوسة' });
-      expect(cityService.assertExists).toHaveBeenCalledWith(1);
-      expect(repo.save).toHaveBeenCalled();
-    });
-    it('rejects a duplicate English name in the city', async () => {
-      repo.findByCityAndNameEn.mockResolvedValue(area());
-      await expect(
-        service.createForAdmin({ cityId: 1, nameEn: 'Mezzeh', nameAr: 'x' }),
-      ).rejects.toThrow(ConflictException);
-    });
-    it('rejects a duplicate Arabic name in the city', async () => {
-      repo.findByCityAndNameAr.mockResolvedValue(area());
-      await expect(
-        service.createForAdmin({ cityId: 1, nameEn: 'x', nameAr: 'المزة' }),
-      ).rejects.toThrow(ConflictException);
-    });
-  });
-
-  describe('updateForAdmin', () => {
-    beforeEach(() => repo.findById.mockResolvedValue(area()));
-
-    it('validates the city when cityId changes', async () => {
-      await service.updateForAdmin(1, { cityId: 9 });
-      expect(cityService.assertExists).toHaveBeenCalledWith(9);
-      expect(repo.mergeAndSave).toHaveBeenCalled();
-    });
-
-    it('rejects a name colliding with another area in the city', async () => {
-      repo.findByCityAndNameEn.mockResolvedValue(area({ id: 2 }));
-      await expect(service.updateForAdmin(1, { nameEn: 'Other' })).rejects.toThrow(
-        ConflictException,
-      );
-    });
-  });
-
-  describe('deleteForAdmin', () => {
-    beforeEach(() => repo.findById.mockResolvedValue(area()));
-
-    it('deletes an existing area', async () => {
-      await service.deleteForAdmin(1);
-      expect(repo.deleteById).toHaveBeenCalledWith(1);
-    });
-    it('translates an FK RESTRICT violation into a 409', async () => {
-      repo.deleteById.mockRejectedValue({ code: '23503' });
-      await expect(service.deleteForAdmin(1)).rejects.toThrow(ConflictException);
-    });
-    it('rethrows unrelated errors', async () => {
-      const boom = new Error('nope');
-      repo.deleteById.mockRejectedValue(boom);
-      await expect(service.deleteForAdmin(1)).rejects.toThrow(boom);
-    });
+    expect(repository.existsByName.mock.calls).toEqual([
+      [2, { nameEn: 'Center' }, 5],
+      [2, { nameAr: 'المركز' }, 5],
+    ]);
+    expect(repository.update).toHaveBeenCalledWith(5, { cityId: 2 });
   });
 });

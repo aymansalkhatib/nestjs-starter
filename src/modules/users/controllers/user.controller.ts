@@ -1,59 +1,62 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Patch,
+  Post,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+
 import { CurrentUser } from 'core/decorators/current-user.decorator';
 import { Protected } from 'core/decorators/protected.decorator';
 import { Role } from 'domain/enums/role.enum';
-import { MulterFile } from 'infrastructure/storage/http/multer.adapter';
-import { ProcessedFile, UploadSingle } from 'infrastructure/storage/http';
 import { UploadThrottle } from 'infrastructure/throttle';
+
 import { CompleteUserProfileDto } from '../dto/complete-user-profile.dto';
 import { UpdateUserMeDto } from '../dto/update-user-me.dto';
 import { UserResponseDto } from '../dto/user-response.dto';
-import { UserEntity } from '../entities/user.entity';
 import { UserService } from '../services/user.service';
 
-/**
- * User self-profile. /user/me and /user/me/complete-profile are
- * intentionally exempt from @RequireCompletedProfile so a freshly
- * provisioned user can finish onboarding.
- */
+/** Open before the profile is completed, because this is where it gets completed. */
 @Protected(Role.USER)
 @Controller({ path: 'user/me', version: '1' })
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
   @Get()
-  async me(@CurrentUser() user: UserEntity): Promise<UserResponseDto> {
-    return this.userService.buildResponseDto(user);
+  async findMe(@CurrentUser('id') id: number): Promise<UserResponseDto> {
+    return this.userService.buildResponseDto(await this.userService.findByIdOrFail(id));
   }
 
   @Patch()
   async updateMe(
-    @CurrentUser() user: UserEntity,
+    @CurrentUser('id') id: number,
     @Body() dto: UpdateUserMeDto,
   ): Promise<UserResponseDto> {
-    const updated = await this.userService.updateMe(user, dto);
-    return this.userService.buildResponseDto(updated);
+    return this.userService.buildResponseDto(await this.userService.updateProfile(id, dto));
   }
 
-  @UploadThrottle()
   @Post('photo')
   @HttpCode(HttpStatus.OK)
-  @UploadSingle('photo')
-  async uploadPhoto(
-    @CurrentUser() user: UserEntity,
-    @ProcessedFile() file: MulterFile,
+  @UploadThrottle()
+  @UseInterceptors(FileInterceptor('photo'))
+  async updatePhoto(
+    @CurrentUser('id') id: number,
+    @UploadedFile() photo?: Express.Multer.File,
   ): Promise<UserResponseDto> {
-    const updated = await this.userService.uploadPhoto(user, file);
-    return this.userService.buildResponseDto(updated);
+    return this.userService.buildResponseDto(await this.userService.updatePhoto(id, photo));
   }
 
   @Post('complete-profile')
   @HttpCode(HttpStatus.OK)
   async completeProfile(
-    @CurrentUser() user: UserEntity,
+    @CurrentUser('id') id: number,
     @Body() dto: CompleteUserProfileDto,
   ): Promise<UserResponseDto> {
-    const updated = await this.userService.completeProfile(user, dto);
-    return this.userService.buildResponseDto(updated);
+    return this.userService.buildResponseDto(await this.userService.completeProfile(id, dto));
   }
 }

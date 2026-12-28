@@ -1,36 +1,31 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { NOTIFICATION_PROVIDER } from './constants/notification.tokens';
-import {
-  BatchResponse,
-  INotificationProvider,
-  SingleTokenNotificationOptions,
-  TokensNotificationOptions,
-  TopicNotificationOptions,
-} from './interfaces';
+export interface PushNotification {
+  title: string;
+  body: string;
+  /** Flat map: FCM only accepts string values. */
+  data?: Record<string, string>;
+  priority?: 'high' | 'normal';
+  /** Android only: how long an undelivered notification is kept. */
+  ttlSeconds?: number;
+  /** Defaults to the sound of the device. */
+  sound?: string;
+}
 
-@Injectable()
-export class PushNotificationService {
-  constructor(
-    @Inject(NOTIFICATION_PROVIDER) private readonly provider: INotificationProvider,
-  ) {}
+export interface PushFailure {
+  token: string;
+  /** Delete the token on `messaging/registration-token-not-registered`. */
+  code: string;
+}
 
-  sendToToken(options: SingleTokenNotificationOptions): Promise<string> {
-    return this.provider.sendToToken(options);
-  }
+export interface PushResult {
+  successCount: number;
+  failures: PushFailure[];
+}
 
-  sendToTokens(options: TokensNotificationOptions): Promise<BatchResponse> {
-    return this.provider.sendToTokens(options);
-  }
-
-  sendToTopic(options: TopicNotificationOptions): Promise<string> {
-    return this.provider.sendToTopic(options);
-  }
-
-  subscribeToTopic(tokens: string[], topic: string): Promise<void> {
-    return this.provider.subscribeToTopic(tokens, topic);
-  }
-
-  unsubscribeFromTopic(tokens: string[], topic: string): Promise<void> {
-    return this.provider.unsubscribeFromTopic(tokens, topic);
-  }
+/** Sends push notifications. The module binds the implementation the environment allows. */
+export abstract class PushNotificationService {
+  abstract sendToToken(token: string, notification: PushNotification): Promise<void>;
+  abstract sendToTokens(tokens: string[], notification: PushNotification): Promise<PushResult>;
+  abstract sendToTopic(topic: string, notification: PushNotification): Promise<void>;
+  abstract subscribeToTopic(tokens: string[], topic: string): Promise<void>;
+  abstract unsubscribeFromTopic(tokens: string[], topic: string): Promise<void>;
 }

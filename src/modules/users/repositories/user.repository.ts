@@ -1,15 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IPaginatedResponse } from 'core/pagination/interfaces/paginated-response.interface';
-import { paginate } from 'core/pagination/paginate.util';
 import { DeepPartial, Repository } from 'typeorm';
-import { ListUsersAdminQueryDto } from '../dto/list-users-admin-query.dto';
+
+import { paginate } from 'core/pagination/paginate.util';
+import { PaginatedResponse } from 'core/pagination/paginated-response.interface';
+import { updateById } from 'infrastructure/database';
+import { containsPattern } from 'shared/utils/like-pattern.util';
+
+import { ListUsersQueryDto } from '../dto/list-users-query.dto';
 import { UserEntity } from '../entities/user.entity';
 
-/**
- * Internal data-access for users. Stays scoped to UsersModule —
- * other modules that need user data go through UserService.
- */
+// The same expression as the index idx_users_search_trgm. Change one without the other
+// and every search reads the whole table.
+const SEARCH_TEXT = `(COALESCE(user.firstName, '') || ' ' || COALESCE(user.lastName, '') || ' ' || user.phone)`;
+
 @Injectable()
 export class UserRepository {
   constructor(
@@ -17,44 +21,39 @@ export class UserRepository {
     private readonly repo: Repository<UserEntity>,
   ) {}
 
+  findPage(query: ListUsersQueryDto): Promise<PaginatedResponse<UserEntity>> {
+    const { search, isActive, isProfileCompleted } = query;
+    const users = this.repo.createQueryBuilder('user').orderBy('user.id', 'DESC');
+
+    if (search) {
+      users.andWhere(`${SEARCH_TEXT} ILIKE :pattern`, { pattern: containsPattern(search) });
+    }
+    if (isActive !== undefined) {
+      users.andWhere('user.isActive = :isActive', { isActive });
+    }
+    if (isProfileCompleted !== undefined) {
+      users.andWhere('user.isProfileCompleted = :isProfileCompleted', { isProfileCompleted });
+    }
+    return paginate(users, query);
+  }
+
   findById(id: number): Promise<UserEntity | null> {
-    return this.repo.findOne({ where: { id } });
+    return this.repo.findOneBy({ id });
   }
 
   findByPhone(phone: string): Promise<UserEntity | null> {
-    return this.repo.findOne({ where: { phone } });
+    return this.repo.findOneBy({ phone });
   }
 
-  create(data: DeepPartial<UserEntity>): UserEntity {
-    return this.repo.create(data);
+  existsByPhone(phone: string): Promise<boolean> {
+    return this.repo.existsBy({ phone });
   }
 
-  save(user: UserEntity): Promise<UserEntity> {
-    return this.repo.save(user);
+  create(data: DeepPartial<UserEntity>): Promise<UserEntity> {
+    return this.repo.save(this.repo.create(data));
   }
 
-  mergeAndSave(entity: UserEntity, changes: DeepPartial<UserEntity>): Promise<UserEntity> {
-    this.repo.merge(entity, changes);
-    return this.repo.save(entity);
-  }
-
-  findPageForAdmin(query: ListUsersAdminQueryDto): Promise<IPaginatedResponse<UserEntity>> {
-    const qb = this.repo.createQueryBuilder('user');
-
-    if (query.search) {
-      const search = `%${query.search}%`;
-      const condition = query.search.includes(' ')
-        ? "(user.first_name ILIKE :search OR user.last_name ILIKE :search OR user.phone ILIKE :search OR (COALESCE(user.first_name, '') || ' ' || COALESCE(user.last_name, '')) ILIKE :search)"
-        : '(user.first_name ILIKE :search OR user.last_name ILIKE :search OR user.phone ILIKE :search)';
-      qb.andWhere(condition, { search });
-    }
-    if (query.isProfileCompleted !== undefined) {
-      qb.andWhere('user.is_profile_completed = :isProfileCompleted', {
-        isProfileCompleted: query.isProfileCompleted,
-      });
-    }
-
-    qb.orderBy('user.id', 'DESC');
-    return paginate(qb, query);
+  update(id: number, changes: Partial<UserEntity>): Promise<void> {
+    return updateById(this.repo, id, changes);
   }
 }

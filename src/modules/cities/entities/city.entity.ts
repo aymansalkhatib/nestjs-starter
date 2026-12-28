@@ -1,21 +1,13 @@
-import { Column, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
 
-/**
- * City lookup table. Each city has unique English and Arabic names.
- * Can be managed by admins. Other tables (areas, users) FK into
- * this row by id.
- */
-
-@Index('uq_cities_name_en', ['nameEn'], { unique: true })
-@Index('uq_cities_name_ar', ['nameAr'], { unique: true })
-@Entity({ name: 'cities' })
+@Entity('cities')
 export class CityEntity {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column({ type: 'varchar', length: 128, name: 'name_en' })
+  @Column({ type: 'varchar', length: 128, unique: true })
   nameEn: string;
 
-  @Column({ type: 'varchar', length: 128, name: 'name_ar' })
+  @Column({ type: 'varchar', length: 128, unique: true })
   nameAr: string;
 }

@@ -5,58 +5,81 @@ on:
     branches: [main]
   pull_request:
 
-# Cancel superseded runs on the same ref to save CI minutes.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  lint-build-test:
-    name: Lint · Build · Unit tests (coverage)
+  check:
+    name: Check (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        node: [24, 26]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
-      - name: Lint
-        run: npm run lint:check
-      - name: Build
-        run: npm run build
-      - name: Unit tests + coverage (enforces coverage thresholds)
-        run: npm run test:cov
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run i18n:check
+      - run: npm run postman:check
+      - run: npm run test:tools
+      - run: npm run test:cov
+      - run: npm audit --omit=dev
 
   e2e:
-    name: E2E (Postgres)
+    name: End to end
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: password
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    env:
-      # Turns on the DB-backed auth e2e suite (skipped locally). The app loads
-      # env/.env.test (committed, no secrets) whose DB_* point at localhost:5432
-      # — matching the postgres service above — and boots with synchronize=false
-      # so the schema is built from migrations.
-      RUN_DB_E2E: '1'
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 26
           cache: npm
       - run: npm ci
-      - name: E2E tests
-        run: npm run test:e2e
+      - run: docker compose up --detach --wait
+      - name: Migrations match the entities
+        run: npm run migration:check
+      - run: npm run test:e2e
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --tag app .
+      - run: docker compose up --detach --wait postgres
+      - name: Boot against a fresh database, the way production does
+        run: |
+          sed -e 's|^APP_URL=.*|APP_URL=http://localhost:3000|' \
+              -e 's|^CORS_ORIGINS=.*|CORS_ORIGINS=http://localhost:4200|' \
+              -e 's|^DB_HOST=.*|DB_HOST=localhost|' \
+              -e 's|^DB_USER=.*|DB_USER=postgres|' \
+              -e 's|^DB_PASSWORD=.*|DB_PASSWORD=password|' \
+              -e 's|^DB_NAME=.*|DB_NAME=postgres|' \
+              -e 's|^DB_SSL=.*|DB_SSL=false|' \
+              -e 's|^STORAGE_DRIVER=.*|STORAGE_DRIVER=local|' \
+              -e 's|^STORAGE_LOCAL_PATH=.*|STORAGE_LOCAL_PATH=./uploads|' \
+              -e "s|^STORAGE_LOCAL_SIGNING_SECRET=.*|STORAGE_LOCAL_SIGNING_SECRET=$(openssl rand -hex 32)|" \
+              -e "s|^JWT_ACCESS_SECRET=.*|JWT_ACCESS_SECRET=$(openssl rand -hex 32)|" \
+              -e 's|CHANGE_ME.*|ci-only-value|' \
+              -e 's|^STORAGE_SUPABASE_URL=.*|STORAGE_SUPABASE_URL=|' \
+              env/.env.production.example > ci.env
+          docker run --detach --name app --network host --env-file ci.env app
+          for _ in $(seq 30); do
+            curl --fail --silent http://localhost:3000/healthz/ready && exit 0
+            sleep 1
+          done
+          docker logs app
+          exit 1

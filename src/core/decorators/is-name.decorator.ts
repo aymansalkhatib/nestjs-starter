@@ -1,36 +1,10 @@
-import { registerDecorator, ValidationArguments, ValidationOptions } from 'class-validator';
+import { Matches } from 'class-validator';
+
 import { Translator } from 'infrastructure/i18n';
 
-// Pure Arabic words separated by single spaces.
-const ARABIC_NAME = /^[؀-ۿ]+(?: [؀-ۿ]+)*$/;
+// Letters of any alphabet with their accents, in words joined by one separator.
+const NAME_PATTERN = /^[\p{L}\p{M}]+(?:[ '’-][\p{L}\p{M}]+)*$/u;
 
-// Pure English words separated by single spaces.
-const ENGLISH_NAME = /^[a-zA-Z]+(?: [a-zA-Z]+)*$/;
-
-/**
- * Accepts a name that is either:
- *   - Pure Arabic letters (with single spaces between words), or
- *   - Pure English letters (with single spaces between words).
- *
- * Mixing Arabic and English in the same value is rejected.
- * Leading/trailing spaces and consecutive spaces are rejected.
- */
-export function IsName(validationOptions?: ValidationOptions) {
-  return (target: object, propertyKey: string) => {
-    registerDecorator({
-      name: 'IsName',
-      target: target.constructor,
-      propertyName: propertyKey,
-      options: validationOptions,
-      validator: {
-        validate(value: unknown): boolean {
-          if (typeof value !== 'string') return false;
-          return ARABIC_NAME.test(value) || ENGLISH_NAME.test(value);
-        },
-        defaultMessage(args: ValidationArguments): string {
-          return Translator.trValMsg('common.validation.name.invalid')(args);
-        },
-      },
-    });
-  };
-}
+/** Name of a person. Examples: `محمد علي`, `Jean-Luc`, `O'Connor`. */
+export const IsName = () =>
+  Matches(NAME_PATTERN, { message: Translator.trValMsg('common.validation.name.invalid') });

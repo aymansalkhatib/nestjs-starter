@@ -1,14 +1,12 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
-import { BaseAccountEntity } from 'domain/entities/base-account.entity';
+import type { Request } from 'express';
 
-/**
- * Pulls the authenticated principal off the request, attached by JwtAuthGuard.
- * Type defaults to BaseAccountEntity; pass a concrete type at usage site for
- * stronger typing, e.g. @CurrentUser() admin: AdminEntity.
- */
+import { AuthPrincipal } from 'core/auth/auth-principal.interface';
+
+/** The signed-in account: `@CurrentUser() user: AuthPrincipal`, or one field, `@CurrentUser('id')`. */
 export const CurrentUser = createParamDecorator(
-  <T extends BaseAccountEntity = BaseAccountEntity>(_: unknown, ctx: ExecutionContext): T => {
-    const request = ctx.switchToHttp().getRequest();
-    return request.user as T;
+  (field: keyof AuthPrincipal | undefined, context: ExecutionContext) => {
+    const { user } = context.switchToHttp().getRequest<Request>();
+    return field ? user?.[field] : user;
   },
 );

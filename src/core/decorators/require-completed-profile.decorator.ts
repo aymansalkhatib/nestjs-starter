@@ -1,12 +1,6 @@
-import { applyDecorators, UseGuards } from '@nestjs/common';
-import { ProfileCompletionGuard } from '../guards/profile-completion.guard';
+import { UseGuards } from '@nestjs/common';
 
-/**
- * Gates a route behind a completed user profile. Stack on top of
- * `@Protected(Role.USER)` (or any auth decorator that resolves the
- * principal first); the guard short-circuits with 403 when the
- * user still needs to finish onboarding.
- */
-export function RequireCompletedProfile() {
-  return applyDecorators(UseGuards(ProfileCompletionGuard));
-}
+import { ProfileCompletionGuard } from 'core/guards/profile-completion.guard';
+
+/** Closes a route to accounts that have not completed their profile yet. */
+export const RequireCompletedProfile = () => UseGuards(ProfileCompletionGuard);

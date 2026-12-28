@@ -1,135 +1,71 @@
 # Core
 
-Cross-cutting NestJS plumbing: guards, decorators, interceptors,
-middlewares, filters, pipes, and pagination. Nothing here knows about
-a specific feature — that lives in `modules/`.
+What every request goes through. Nothing here knows about a feature.
 
-```
-core/
-├── auth/           # AuthUserResolver registry + common-auth module
-├── decorators/     # @Protected, @CurrentUser, validation decorators, ...
-├── filters/        # Global exception filter + per-error handlers
-├── guards/         # JwtAuthGuard, ProfileCompletionGuard
-├── interceptors/   # Transform (response envelope), snake-case, UTC dates
-├── middlewares/    # camelCase body, parseQuery
-├── pagination/     # paginate() util + DTOs + interfaces
-└── pipes/          # PositiveIntPipe
+```text
+request → requestId → language → body parser → camelCaseRequest        bootstrap/configure-requests.ts
+        → AppThrottlerGuard → JwtAuthGuard → pipes (DTO validation)
+        → controller → service → repository
+        → ClassSerializer → SnakeCase → Transform ({ data })           → response
+        ↘ any error: GlobalExceptionFilter ({ statusCode, error, message, errors })
 ```
 
-## Auth — `@Protected()` flow
+## Who is calling
 
-The whole role-aware auth pipeline lives here so a feature module never
-imports another feature's repository to "look up the user."
-
-```
-@Protected(Role.USER)
-    │
-    ▼
-JwtAuthGuard
-  1. Extract Bearer token
-  2. AppJwtService.verifyAccessToken(token)   ── infrastructure/jwt
-  3. Coerce payload.role to Role
-  4. Assert it's in the controller's allow-list
-  5. UserResolverRegistry.get(role).findByIdForAuth(userId)
-  6. request.user = <UserEntity | AdminEntity>
-```
-
-### Registry pattern
-
-`UserResolverRegistry` (`auth/user-resolver.registry.ts`) is a
-process-wide `Map<Role, AuthUserResolver>`. Each role-owning module
-registers its service in `onModuleInit`:
+`JwtAuthGuard` is global. It verifies the token, checks the role against `@Protected(...)`, loads the account
+through `AuthPrincipalService`, and attaches it to the request:
 
 ```ts
-// In UsersModule
+@Get()
+findMe(@CurrentUser('id') id: number) {}
+```
+
+An `AuthPrincipal` holds the id, the role, and whether the account is active and its profile complete. It is plain
+data, cached for a minute, so it stays the same object whether it came from Redis or from the database. Read
+anything else from the module's service.
+
+A module that owns accounts registers itself, so `core/` never imports it:
+
+```ts
 onModuleInit() {
-  this.userResolvers.register(Role.USER, this.userService);
+  this.principals.register(Role.USER, this); // implements findPrincipalById(id)
 }
 ```
 
-The guard reads from the registry, so it never imports a role's
-repository or module — one guard serves every role without circular
-deps.
+After changing what a principal holds, call `principals.invalidate(role, id)`. After changing credentials, also
+`sessionService.closeAll(role, id)`.
 
-### Variants
+### Access tokens already out
 
-- `@Protected()` — any authenticated principal.
-- `@Protected(Role.X)` / `@Protected(Role.X, Role.Y)` — allow-list.
-- `@RequireCompletedProfile()` — stacks `ProfileCompletionGuard` after
-  `JwtAuthGuard`. Used for `Role.USER` flows that require a completed
-  profile (`isProfileCompleted === true`) before proceeding.
+The guard loads the account on every request, so disabling it applies at once, and so does `tokensValidFrom`: a change
+of password refuses every access token issued before it.
+
+`POST /auth/logout` closes the session, but its access token works until it expires (15 minutes in production). If a
+project needs more, save the time of the last sign-out on the account and return it as `tokensValidFrom`.
+
+## Errors
+
+`AppException` is the only exception feature code throws:
+
+```ts
+throw AppException.conflict('city.errors.cannot_delete_in_use').because(error);
+```
+
+`toAppException` converts everything else: DTO validation, Nest and Multer exceptions, database constraints, and
+unknown errors, which become a plain `INTERNAL_ERROR`. A 4xx is logged as one line, a 5xx with its stack and causes.
+
+## Validation
+
+The decorators in `decorators/` describe a field in one line and bring their translated message. Which one to use
+is in [`.claude/rules/api.md`](../../.claude/rules/api.md#dtos). Unknown fields are refused, and nothing is converted
+behind your back: a number stays a number unless its decorator says otherwise.
 
 ## Pagination
 
-`PaginationQueryDto` + `paginate(qb, opts)` + `mapPaginated(result, fn)`.
-The repository owns the query, the service shapes the entity into a
-response DTO:
-
 ```ts
 // repository
-findPageForAdmin(query: ListUsersAdminQueryDto) {
-  const qb = this.repo.createQueryBuilder('u').orderBy('u.id', 'DESC');
-  return paginate(qb, query);
-}
+return paginate(this.repo.createQueryBuilder('area').orderBy('area.id', 'ASC'), query);
 
 // controller
-const result = await this.userService.findPageForAdmin(query);
-return mapPaginatedAsync(result, (user) => this.userService.buildResponseDto(user));
+return mapPage(await this.areaService.findPage(query), (area) => AreaResponseDto.fromEntity(area));
 ```
-
-Use `mapPaginatedAsync` when the mapper awaits (e.g. storage URL signing).
-
-`page` / `limit` are clamped to safe bounds (`page >= 1`, `1 <= limit <= MAX_LIMIT`)
-inside `paginate()` so seeders and background jobs can call it safely too.
-
-## Filters
-
-`GlobalExceptionFilter` builds the `{ statusCode, error, message, context? }`
-envelope and delegates per-error work to a handler picked by
-`ErrorHandlerFactory`:
-
-| Handler                   | Catches                                                  |
-| ------------------------- | -------------------------------------------------------- |
-| `HttpExceptionHandler`    | Nest `HttpException` subclasses                          |
-| `I18nValidationErrorHandler` | `class-validator` errors via `nestjs-i18n`            |
-| `TypeOrmErrorHandler`     | Postgres constraint violations → domain exceptions       |
-| `JwtErrorHandler`         | `jsonwebtoken` errors                                    |
-| `MulterErrorHandler`      | Upload errors                                            |
-| `FallbackErrorHandler`    | Anything else → safe 500                                 |
-
-The `context` block (path, method, stack) is included only when
-`NODE_ENV=development` **and** the request didn't opt out via
-`x-developer-mode: false`.
-
-Query strings are stripped before logging — they can carry signed-URL
-tokens or OTP codes.
-
-## Interceptors
-
-- `TransformInterceptor` — wraps successful responses as
-  `{ data, pagination? }`.
-- `SnakeCaseInterceptor` — converts response keys to snake_case when the
-  request sends `X-Case-Format: snake`.
-- `UtcDateSerializerInterceptor` — every `Date` is serialized as a UTC
-  ISO-8601 string. The process is forced into UTC in `main.ts`.
-
-## Middlewares
-
-- `CamelCaseMiddleware` — with `X-Case-Format: snake`, converts the request
-  body, query, and params from snake_case to camelCase before
-  class-validator runs. Without the header, requests must be camelCase.
-- `ParseQueryMiddleware` — normalizes query parsing (arrays via repeated
-  keys, booleans).
-
-## Decorators
-
-A small library of class-validator + Nest helpers. The naming
-decorators (`@TrimmedString`, `@SyriaPhone`, `@IsTimeHHMM`, ...) all
-emit localized messages via `Translator.trValMsg` so error responses
-remain language-aware. See the file names — each is one purpose.
-
-## Adding a new cross-cutting piece
-
-Anything **not feature-specific** belongs here. If you need to import a
-feature's service to make it work, it's not core — keep it in that
-feature's module.

@@ -1,44 +1,29 @@
-import { NextFunction, Request, Response } from 'express';
-import { CamelCaseMiddleware } from './camel-case.middleware';
+import type { Request, Response } from 'express';
 
-describe('CamelCaseMiddleware', () => {
-  const middleware = new CamelCaseMiddleware();
-  const res = {} as Response;
+import { createRequest } from 'test-utils/test-helpers';
 
-  function run(req: Partial<Request>) {
-    const next = jest.fn() as unknown as NextFunction;
-    middleware.use(req as Request, res, next);
-    return next;
-  }
+import { camelCaseRequest } from './camel-case.middleware';
 
-  it('passes through unchanged without the snake header', () => {
-    const req = { headers: {}, body: { first_name: 'a' } } as unknown as Request;
-    run(req);
-    expect(req.body).toEqual({ first_name: 'a' });
-  });
-
-  it('camel-cases the body when x-case-format: snake is set', () => {
-    const req = {
-      headers: { 'x-case-format': 'snake' },
-      body: { first_name: 'a', nested_obj: { created_at: 1 } },
-    } as unknown as Request;
-    run(req);
-    expect(req.body).toEqual({ firstName: 'a', nestedObj: { createdAt: 1 } });
-  });
-
-  it('camel-cases query and params when present', () => {
-    const req = {
-      headers: { 'x-case-format': 'snake' },
+describe('camelCaseRequest', () => {
+  const next = jest.fn();
+  const run = (headers: Record<string, string>) => {
+    const request = createRequest(headers, {
+      body: { first_name: 'a', nested: { created_at: 1 } },
       query: { sort_by: 'name' },
-      params: { city_id: '1' },
-    } as unknown as Request;
-    run(req);
-    expect(req.query).toEqual({ sortBy: 'name' });
-    expect(req.params).toEqual({ cityId: '1' });
+    });
+    camelCaseRequest(request as unknown as Request, {} as Response, next);
+    return request;
+  };
+
+  it('renames the body and the query when the client writes snake_case', () => {
+    expect(run({ 'x-case-format': 'snake' })).toMatchObject({
+      body: { firstName: 'a', nested: { createdAt: 1 } },
+      query: { sortBy: 'name' },
+    });
+    expect(next).toHaveBeenCalled();
   });
 
-  it('always calls next', () => {
-    const next = run({ headers: {} } as unknown as Request);
-    expect(next).toHaveBeenCalled();
+  it('leaves the request alone otherwise', () => {
+    expect(run({})).toMatchObject({ body: { first_name: 'a' }, query: { sort_by: 'name' } });
   });
 });

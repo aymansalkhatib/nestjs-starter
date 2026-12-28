@@ -1,43 +1,46 @@
-import 'reflect-metadata';
-import { plainToInstance } from 'class-transformer';
-import { validateSync } from 'class-validator';
-import { IsGreaterThan } from './is-greater-than.decorator';
+import { validateDto } from 'test-utils/test-helpers';
+
+import { IsGreaterThan, IsGreaterThanOrEqual } from './is-greater-than.decorator';
 
 class RangeDto {
-  start?: number;
+  start?: number | string;
 
   @IsGreaterThan('start')
-  end?: number;
+  end?: number | string;
 }
 
-function errorsFor(plain: Partial<RangeDto>): number {
-  return validateSync(plainToInstance(RangeDto, plain)).length;
+class InclusiveRangeDto {
+  min?: number;
+
+  @IsGreaterThanOrEqual('min')
+  max?: number;
 }
 
-describe('IsGreaterThan (via comparePropertyDecorator)', () => {
-  it('passes when this value is strictly greater than the related one', () => {
-    expect(errorsFor({ start: 1, end: 2 })).toBe(0);
+describe('IsGreaterThan', () => {
+  it.each([
+    [1, 2],
+    ['09:00', '10:30'],
+  ])('accepts %p to %p', (start, end) => {
+    expect(validateDto(RangeDto, { start, end }).invalidFields).toEqual([]);
   });
 
-  it('works lexicographically on ISO time strings', () => {
-    class TimeDto {
-      start?: string;
-      @IsGreaterThan('start')
-      end?: string;
-    }
-    expect(validateSync(plainToInstance(TimeDto, { start: '09:00', end: '10:00' }))).toHaveLength(0);
-    expect(
-      validateSync(plainToInstance(TimeDto, { start: '10:00', end: '09:00' })).length,
-    ).toBeGreaterThan(0);
+  it.each([
+    [5, 5],
+    [5, 1],
+    ['10:30', '09:00'],
+  ])('rejects %p to %p', (start, end) => {
+    expect(validateDto(RangeDto, { start, end }).invalidFields).toEqual(['end']);
   });
 
-  it('fails when equal or smaller', () => {
-    expect(errorsFor({ start: 5, end: 5 })).toBeGreaterThan(0);
-    expect(errorsFor({ start: 5, end: 1 })).toBeGreaterThan(0);
+  it('passes while either side is missing', () => {
+    expect(validateDto(RangeDto, { start: 1 }).invalidFields).toEqual([]);
+    expect(validateDto(RangeDto, { end: 1 }).invalidFields).toEqual([]);
   });
+});
 
-  it('short-circuits to valid when either side is null/undefined', () => {
-    expect(errorsFor({ start: 1 })).toBe(0);
-    expect(errorsFor({ end: 1 })).toBe(0);
+describe('IsGreaterThanOrEqual', () => {
+  it('accepts equal values and rejects smaller ones', () => {
+    expect(validateDto(InclusiveRangeDto, { min: 5, max: 5 }).invalidFields).toEqual([]);
+    expect(validateDto(InclusiveRangeDto, { min: 5, max: 4 }).invalidFields).toEqual(['max']);
   });
 });

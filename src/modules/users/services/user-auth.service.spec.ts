@@ -1,68 +1,50 @@
 import { Role } from 'domain/enums/role.enum';
-import { AppJwtService } from 'infrastructure/jwt/app-jwt.service';
 import { OtpPurpose } from 'modules/otps/enums/otp-purpose.enum';
 import { OtpService } from 'modules/otps/services/otp.service';
-import { RefreshTokenService } from 'modules/refresh-tokens/services/refresh-token.service';
-import { UserEntity } from '../entities/user.entity';
+import { SessionService } from 'modules/sessions/services/session.service';
+
 import { UserService } from './user.service';
 import { UserAuthService } from './user-auth.service';
 
 describe('UserAuthService', () => {
-  let userService: {
-    findOneOrCreateByPhone: jest.Mock;
-    buildResponseDto: jest.Mock;
-  };
-  let otpService: { issue: jest.Mock; verify: jest.Mock };
-  let jwtService: { createAccessToken: jest.Mock };
-  let refreshTokenService: { issue: jest.Mock };
-  let service: UserAuthService;
+  const PHONE = '+963936000001';
+  const userService = { findOrCreateByPhone: jest.fn(), buildResponseDto: jest.fn() };
+  const otpService = { issue: jest.fn(), verify: jest.fn() };
+  const sessionService = { open: jest.fn() };
+  const service = new UserAuthService(
+    userService as unknown as UserService,
+    otpService as unknown as OtpService,
+    sessionService as unknown as SessionService,
+  );
 
   beforeEach(() => {
-    userService = {
-      findOneOrCreateByPhone: jest
-        .fn()
-        .mockResolvedValue({ id: 9, isProfileCompleted: false } as UserEntity),
-      buildResponseDto: jest.fn().mockResolvedValue({ id: 9 }),
-    };
-    otpService = { issue: jest.fn(), verify: jest.fn().mockResolvedValue(undefined) };
-    jwtService = { createAccessToken: jest.fn().mockReturnValue('access') };
-    refreshTokenService = {
-      issue: jest.fn().mockResolvedValue({ token: 'refresh', expiresAt: new Date() }),
-    };
-
-    service = new UserAuthService(
-      userService as unknown as UserService,
-      otpService as unknown as OtpService,
-      jwtService as unknown as AppJwtService,
-      refreshTokenService as unknown as RefreshTokenService,
-    );
+    jest.resetAllMocks();
+    userService.findOrCreateByPhone.mockResolvedValue({ id: 1, isProfileCompleted: false });
+    userService.buildResponseDto.mockResolvedValue({ id: 1 });
+    sessionService.open.mockResolvedValue({ accessToken: 'a', refreshToken: 'r' });
   });
 
-  it('delegates OTP request to the OtpService with the USER_LOGIN purpose', () => {
-    service.requestOtp('+963944123456');
-    expect(otpService.issue).toHaveBeenCalledWith('+963944123456', OtpPurpose.USER_LOGIN);
+  it('asks for a sign-in code', async () => {
+    await service.requestOtp(PHONE);
+
+    expect(otpService.issue).toHaveBeenCalledWith(PHONE, OtpPurpose.USER_LOGIN);
   });
 
-  describe('verifyOtp', () => {
-    it('verifies the OTP, provisions the user, and issues tokens', async () => {
-      const result = await service.verifyOtp('+963944123456', '123456');
-
-      expect(otpService.verify).toHaveBeenCalledWith(
-        '+963944123456',
-        OtpPurpose.USER_LOGIN,
-        '123456',
-      );
-      expect(userService.findOneOrCreateByPhone).toHaveBeenCalledWith('+963944123456');
-      expect(jwtService.createAccessToken).toHaveBeenCalledWith({ userId: 9, role: Role.USER });
-      expect(refreshTokenService.issue).toHaveBeenCalledWith(9, Role.USER);
-      expect(result.accessToken).toBe('access');
-      expect(result.refreshToken).toBe('refresh');
+  it('opens a session after the code is verified', async () => {
+    await expect(service.verifyOtp(PHONE, '123456')).resolves.toEqual({
+      accessToken: 'a',
+      refreshToken: 'r',
+      user: { id: 1 },
+      requiresProfileCompletion: true,
     });
+    expect(sessionService.open).toHaveBeenCalledWith(Role.USER, 1);
+  });
 
-    it('does not issue tokens when OTP verification fails', async () => {
-      otpService.verify.mockRejectedValue(new Error('invalid code'));
-      await expect(service.verifyOtp('+963944123456', '000000')).rejects.toThrow();
-      expect(refreshTokenService.issue).not.toHaveBeenCalled();
-    });
+  it('creates no account and no session for a wrong code', async () => {
+    otpService.verify.mockRejectedValue(new Error('wrong code'));
+
+    await expect(service.verifyOtp(PHONE, '000000')).rejects.toThrow('wrong code');
+    expect(userService.findOrCreateByPhone).not.toHaveBeenCalled();
+    expect(sessionService.open).not.toHaveBeenCalled();
   });
 });

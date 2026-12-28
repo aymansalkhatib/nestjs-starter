@@ -1,16 +1,12 @@
-import {
-  Column,
-  CreateDateColumn,
-  Entity,
-  Index,
-  PrimaryGeneratedColumn,
-  UpdateDateColumn,
-} from 'typeorm';
+import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
+
 import { OtpPurpose } from '../enums/otp-purpose.enum';
 
-@Entity({ name: 'otps' })
-@Index(['phone', 'purpose', 'expiresAt'])
-@Index('IDX_otps_created_at', ['createdAt'])
+@Entity('otps')
+// A phone has one live code per purpose: asking for a new one replaces it. The
+// database enforces it, so parallel requests cannot send several codes at once.
+@Index(['phone', 'purpose'], { unique: true, where: 'consumed_at IS NULL' })
+@Index(['phone', 'purpose', 'createdAt'])
 export class OtpEntity {
   @PrimaryGeneratedColumn('increment', { type: 'bigint' })
   id: string;
@@ -18,28 +14,24 @@ export class OtpEntity {
   @Column({ type: 'varchar', length: 32 })
   phone: string;
 
-  @Column({ type: 'varchar', length: 128, name: 'code_hash' })
-  codeHash: string;
-
-  @Column({
-    type: 'enum',
-    enum: OtpPurpose,
-    enumName: 'otp_purpose_enum',
-  })
+  @Column({ type: 'enum', enum: OtpPurpose, enumName: 'otp_purpose_enum' })
   purpose: OtpPurpose;
 
-  @Column({ type: 'timestamptz', name: 'expires_at' })
-  expiresAt: Date;
+  @Column({ type: 'varchar', length: 64 })
+  codeHash: string;
 
+  /** Wrong guesses. */
   @Column({ type: 'int', default: 0 })
   attempts: number;
 
-  @Column({ type: 'timestamptz', nullable: true, name: 'consumed_at' })
+  @Column({ type: 'timestamptz' })
+  expiresAt: Date;
+
+  /** Set when the code was used, or replaced by a newer one. */
+  @Column({ type: 'timestamptz', nullable: true })
   consumedAt: Date | null;
 
-  @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
+  @Index()
+  @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
-
-  @UpdateDateColumn({ type: 'timestamptz', name: 'updated_at' })
-  updatedAt: Date;
 }

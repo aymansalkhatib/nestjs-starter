@@ -1,75 +1,27 @@
 # Config
 
-Loads the correct `.env` file for the current `NODE_ENV` and validates
-**every variable** through a Zod schema. The app refuses to boot on
-missing or malformed values, so production never crashes mid-request
-because a secret was a typo.
+`loadEnvironment()` reads the env files of the current `NODE_ENV`, validates every variable with
+[Zod](https://zod.dev), and stops the app with a list of what is wrong. The app and the migration commands both
+start with it.
 
-## What lives here
+`NODE_ENV` itself is never guessed. A server that forgot it would otherwise run on the public secrets of
+development. The npm scripts and the Docker image set it.
 
-- **`app-config.module.ts`** — wraps `@nestjs/config`. Picks the env
-  file by `NODE_ENV`, runs Zod, registers globally.
-- **`env.constant.ts`** — `Environment` enum (`development` / `test` /
-  `production`) and the `ENV_FILES` map.
-- **`env.schema.ts`** — assembles the per-domain schemas (see below)
-  into one `environmentSchema` and runs `refineStorageConfig` to
-  enforce the local-vs-supabase variable set.
-- **`env.validator.ts`** — `safeParse` wrapper that prints a per-issue
-  report and throws if anything failed.
-- **`schemas/`** — one Zod schema per domain. Add a new one and re-export
-  it from `schemas/index.ts`:
-
-  | Schema                  | Owns                                                |
-  | ----------------------- | --------------------------------------------------- |
-  | `server.schema.ts`      | `APP_PORT`, `APP_URL`, `NODE_ENV`                   |
-  | `security.schema.ts`    | `CORS_ORIGINS`, `TRUST_PROXY`, `BODY_LIMIT`         |
-  | `throttle.schema.ts`    | `THROTTLE_TTL_SECONDS`, `THROTTLE_LIMIT`            |
-  | `database.schema.ts`    | `DB_HOST/PORT/USER/PASSWORD/NAME/SCHEMA`            |
-  | `jwt.schema.ts`         | `JWT_ACCESS_SECRET`, expiries, `JWT_ISSUER/AUDIENCE`|
-  | `auth.schema.ts`        | `BCRYPT_SALT_ROUNDS`, admin seeder vars             |
-  | `otp.schema.ts`         | OTP TTL / cooldown / lock window / attempt limits   |
-  | `storage.schema.ts`     | `STORAGE_DRIVER` + local-only & supabase-only vars  |
-  | `notifications.schema.ts`| `NOTIFICATIONS_FIREBASE_SERVICE_ACCOUNT`           |
-
-- **`transformers/`** — small helpers used by schemas (e.g. parse
-  `"true"`/`"false"` strings into booleans).
-
-## How env files are chosen
-
-```
-NODE_ENV=development  →  env/.env.development
-NODE_ENV=test         →  env/.env.test
-NODE_ENV=production   →  env/.env.production
-(unset)               →  env/.env.development   (fallback)
-```
-
-`env/.env.production.example` is the committed template. Copy it,
-replace every `CHANGE_ME_*`, and never commit the real file.
-
-## Typed access
+Priority, highest first: variables of the process, `env/.env.<NODE_ENV>.local` (git-ignored),
+`env/.env.<NODE_ENV>`.
 
 ```ts
-constructor(private readonly config: ConfigService<EnvironmentConfig>) {}
+constructor(private readonly config: AppConfigService) {}
 
-// Always use getOrThrow for required vars — the schema guarantees it exists.
-const port = this.config.getOrThrow<number>('APP_PORT');
+this.config.get('OTP_TTL_SECONDS'); // number, from the schema
 ```
 
-`EnvironmentConfig` is `z.infer<typeof environmentSchema>`, so the key
-union and value types are derived from the schema — no manual type files.
+## Adding a variable
 
-## Adding a new variable
+1. Add it to the schema of its topic in `schemas/`. A new file also goes into `schemas/index.ts` and `env.schema.ts`.
+   Use `z.coerce.number()` for numbers and `envBoolean()` for booleans.
+2. Add it to the three files in `env/`. Give a secret a value that contains `change_me`: production refuses to start
+   with it.
+3. A rule across several variables goes into a `refine...` function, like `refineStorage`.
 
-1. Pick or create the matching domain schema in `schemas/`.
-2. Add the field with a Zod type + default if appropriate. Use
-   `z.coerce.number()` / `transformers/boolean.transformer.ts` for env
-   strings.
-3. Add it to `env/.env.development` and `env/.env.production.example`.
-4. Re-export from `schemas/index.ts` if it's a new schema file.
-5. Done — `ConfigService.getOrThrow('YOUR_KEY')` is now typed.
-
-## Cross-field rules
-
-Some constraints span multiple variables (e.g. *if `STORAGE_DRIVER=local`
-then `STORAGE_LOCAL_PATH` is required*). They live in `superRefine`
-hooks like `refineStorageConfig` in `schemas/storage.schema.ts`.
+An empty value (`REDIS_URL=`) means "not set". Do not quote values: `docker run --env-file` would keep the quotes.

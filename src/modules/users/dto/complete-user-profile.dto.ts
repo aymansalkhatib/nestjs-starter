@@ -1,49 +1,34 @@
-import { Type } from 'class-transformer';
-import {
-  IsEnum,
-  IsInt,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  MaxLength,
-  Min,
-  MinLength,
-} from 'class-validator';
+import { IsOptional } from 'class-validator';
+
+import { EnumField } from 'core/decorators/enum-field.decorator';
+import { IsDateOnly } from 'core/decorators/is-date-only.decorator';
 import { IsName } from 'core/decorators/is-name.decorator';
 import { IsPastDate } from 'core/decorators/is-past-date.decorator';
-import { IsUtcIso8601 } from 'core/decorators/is-utc-iso8601.decorator';
-import { Gender } from 'domain/enums/gender.enum';
-import { Translator } from 'infrastructure/i18n';
+import { PositiveIntegerId } from 'core/decorators/positive-integer-id.decorator';
+import { TrimmedString } from 'core/decorators/trimmed-string.decorator';
+
+import { Gender } from '../enums/gender.enum';
 
 export class CompleteUserProfileDto {
-  @IsString({ message: Translator.trValMsg('common.validation.string.invalid') })
-  @IsNotEmpty({ message: Translator.trValMsg('common.validation.string.empty') })
-  @MinLength(1, { message: Translator.trValMsg('common.validation.string.too_short') })
-  @MaxLength(100, { message: Translator.trValMsg('common.validation.string.too_long') })
+  @TrimmedString({ max: 100 })
   @IsName()
   firstName: string;
 
-  @IsString({ message: Translator.trValMsg('common.validation.string.invalid') })
-  @IsNotEmpty({ message: Translator.trValMsg('common.validation.string.empty') })
-  @MinLength(1, { message: Translator.trValMsg('common.validation.string.too_short') })
-  @MaxLength(100, { message: Translator.trValMsg('common.validation.string.too_long') })
+  @TrimmedString({ max: 100 })
   @IsName()
   lastName: string;
 
-  @IsEnum(Gender, { message: Translator.trValMsg('common.validation.enum.invalid') })
+  @EnumField(Gender)
   gender: Gender;
 
-  @IsUtcIso8601()
+  @IsDateOnly()
   @IsPastDate()
-  birthDate: Date;
+  birthDate: string;
 
-  @Type(() => Number)
-  @IsInt({ message: Translator.trValMsg('common.validation.id.integer') })
-  @Min(1, { message: Translator.trValMsg('common.validation.id.positive') })
+  @PositiveIntegerId()
   cityId: number;
 
   @IsOptional()
-  @IsString({ message: Translator.trValMsg('common.validation.string.invalid') })
-  @MaxLength(512, { message: Translator.trValMsg('common.validation.string.too_long') })
+  @TrimmedString({ max: 512 })
   address?: string | null;
 }

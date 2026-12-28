@@ -1,36 +1,32 @@
-import 'reflect-metadata';
-import { BadRequestException } from '@nestjs/common';
-import { plainToInstance } from 'class-transformer';
-import { validateSync } from 'class-validator';
+import { validateDto } from 'test-utils/test-helpers';
+
 import { BooleanField } from './boolean-field.decorator';
 
 class Dto {
-  @BooleanField({ default: false })
-  flag?: boolean;
+  @BooleanField()
+  flag = false;
 }
 
 describe('BooleanField', () => {
   it.each([
     [true, true],
-    [false, false],
     ['true', true],
-    ['false', false],
-    [1, true],
-    [0, false],
     ['1', true],
+    [false, false],
+    ['false', false],
     ['0', false],
-  ])('coerces %p to the boolean %p', (input, expected) => {
-    const dto = plainToInstance(Dto, { flag: input });
+  ])('reads %p as %p', (input, expected) => {
+    const { dto, invalidFields } = validateDto(Dto, { flag: input });
+
     expect(dto.flag).toBe(expected);
-    expect(validateSync(dto)).toHaveLength(0);
+    expect(invalidFields).toEqual([]);
   });
 
-  it('throws a BadRequestException for null or empty string', () => {
-    expect(() => plainToInstance(Dto, { flag: null })).toThrow(BadRequestException);
-    expect(() => plainToInstance(Dto, { flag: '' })).toThrow(BadRequestException);
+  it.each(['yes', '', null, 2])('rejects %p', (input) => {
+    expect(validateDto(Dto, { flag: input }).invalidFields).toEqual(['flag']);
   });
 
-  it('throws for truthy-looking but unsupported strings', () => {
-    expect(() => plainToInstance(Dto, { flag: 'yes' })).toThrow(BadRequestException);
+  it('keeps the default of the field when it is not sent', () => {
+    expect(validateDto(Dto, {})).toEqual({ dto: { flag: false }, invalidFields: [] });
   });
 });

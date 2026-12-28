@@ -1,195 +1,186 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { UserResolverRegistry } from 'core/auth/user-resolver.registry';
+import { AuthPrincipalService } from 'core/auth/auth-principal.service';
 import { Role } from 'domain/enums/role.enum';
-import { CacheService } from 'infrastructure/cache';
-import { StorageService } from 'infrastructure/storage/service/storage.service';
+import { StorageService } from 'infrastructure/storage';
 import { CityService } from 'modules/cities/services/city.service';
-import { RefreshTokenService } from 'modules/refresh-tokens/services/refresh-token.service';
-import { createTranslatorMock } from 'test-utils/test-helpers';
+import { SessionService } from 'modules/sessions/services/session.service';
+
+import { CompleteUserProfileDto } from '../dto/complete-user-profile.dto';
 import { UserEntity } from '../entities/user.entity';
+import { Gender } from '../enums/gender.enum';
 import { UserRepository } from '../repositories/user.repository';
 import { UserService } from './user.service';
 
-function user(over: Partial<UserEntity> = {}): UserEntity {
-  return {
-    id: 1,
-    phone: '+963944123456',
-    isProfileCompleted: false,
-    isActive: true,
-    photoKey: null,
-    cityId: null,
-    ...over,
-  } as UserEntity;
-}
-
 describe('UserService', () => {
-  let repo: {
-    findById: jest.Mock;
-    findByPhone: jest.Mock;
-    create: jest.Mock;
-    save: jest.Mock;
-    mergeAndSave: jest.Mock;
-    findPageForAdmin: jest.Mock;
+  const user = {
+    id: 1,
+    phone: '+963936000001',
+    isActive: true,
+    isProfileCompleted: false,
+    photoKey: 'public/avatars/users/old.jpeg',
+  } as UserEntity;
+  let saved: UserEntity;
+  const profile: CompleteUserProfileDto = {
+    firstName: 'Sami',
+    lastName: 'Haddad',
+    gender: Gender.MALE,
+    birthDate: '1990-05-10',
+    cityId: 3,
   };
-  let resolvers: { register: jest.Mock };
-  let cityService: { assertExists: jest.Mock };
-  let storageService: { getAccessUrl: jest.Mock };
-  let refreshTokenService: { revokeAllForUser: jest.Mock };
-  let cacheService: { delete: jest.Mock };
-  let service: UserService;
-  const translator = createTranslatorMock();
+
+  const repository = {
+    findPage: jest.fn(),
+    findById: jest.fn(),
+    findByPhone: jest.fn(),
+    existsByPhone: jest.fn(),
+    create: jest.fn((data: object) => Promise.resolve({ id: 2, ...data })),
+    update: jest.fn((_id: number, changes: Partial<UserEntity>) => {
+      saved = { ...saved, ...changes };
+      return Promise.resolve();
+    }),
+  };
+  const cityService = { assertExists: jest.fn() };
+  const sessionService = { closeAll: jest.fn().mockResolvedValue(undefined) };
+  const storageService = {
+    upload: jest.fn(),
+    discard: jest.fn().mockResolvedValue(undefined),
+    getAccessUrl: jest.fn((key: string) => Promise.resolve({ url: `https://cdn/${key}` })),
+  };
+  const principals = {
+    register: jest.fn(),
+    invalidate: jest.fn().mockResolvedValue(undefined),
+  };
+  const service = new UserService(
+    repository as unknown as UserRepository,
+    cityService as unknown as CityService,
+    sessionService as unknown as SessionService,
+    storageService as unknown as StorageService,
+    principals as unknown as AuthPrincipalService,
+  );
 
   beforeEach(() => {
-    repo = {
-      findById: jest.fn(),
-      findByPhone: jest.fn().mockResolvedValue(null),
-      create: jest.fn((d) => d),
-      save: jest.fn((u) => Promise.resolve({ id: 99, ...u })),
-      mergeAndSave: jest.fn((u, changes) => Promise.resolve({ ...u, ...changes })),
-      findPageForAdmin: jest.fn(),
-    };
-    resolvers = { register: jest.fn() };
-    cityService = { assertExists: jest.fn().mockResolvedValue(undefined) };
-    storageService = { getAccessUrl: jest.fn() };
-    refreshTokenService = { revokeAllForUser: jest.fn().mockResolvedValue(undefined) };
-    cacheService = { delete: jest.fn().mockResolvedValue(undefined) };
-
-    service = new UserService(
-      repo as unknown as UserRepository,
-      resolvers as unknown as UserResolverRegistry,
-      cityService as unknown as CityService,
-      storageService as unknown as StorageService,
-      translator,
-      refreshTokenService as unknown as RefreshTokenService,
-      cacheService as unknown as CacheService,
-    );
+    jest.clearAllMocks();
+    saved = { ...user };
+    repository.findById.mockImplementation(() => Promise.resolve(saved));
+    repository.existsByPhone.mockResolvedValue(false);
+    cityService.assertExists.mockResolvedValue(undefined);
   });
 
-  it('registers itself as the USER auth resolver on init', () => {
+  it('answers for the accounts of the user role', async () => {
     service.onModuleInit();
-    expect(resolvers.register).toHaveBeenCalledWith(Role.USER, service);
+    expect(principals.register).toHaveBeenCalledWith(Role.USER, service);
+
+    await expect(service.findPrincipalById(1)).resolves.toEqual({
+      id: 1,
+      role: Role.USER,
+      isActive: true,
+      isProfileCompleted: false,
+    });
+    repository.findById.mockResolvedValue(null);
+    await expect(service.findPrincipalById(9)).resolves.toBeNull();
+    await expect(service.findByIdOrFail(9)).rejects.toMatchObject({ code: 'USER_NOT_FOUND' });
   });
 
-  describe('findByIdOrFail', () => {
-    it('returns the user when present', async () => {
-      repo.findById.mockResolvedValue(user());
-      await expect(service.findByIdOrFail(1)).resolves.toMatchObject({ id: 1 });
-    });
-    it('throws 404 when missing', async () => {
-      repo.findById.mockResolvedValue(null);
-      await expect(service.findByIdOrFail(1)).rejects.toThrow(NotFoundException);
-    });
-  });
+  it('creates an account for a phone the first time only', async () => {
+    repository.findByPhone.mockResolvedValueOnce(user);
+    await expect(service.findOrCreateByPhone(user.phone)).resolves.toBe(user);
+    expect(repository.create).not.toHaveBeenCalled();
 
-  describe('findOneOrCreateByPhone', () => {
-    it('returns the existing user (idempotent)', async () => {
-      repo.findByPhone.mockResolvedValue(user({ id: 7 }));
-      await expect(service.findOneOrCreateByPhone('+963944123456')).resolves.toMatchObject({
-        id: 7,
-      });
-      expect(repo.save).not.toHaveBeenCalled();
-    });
-    it('provisions a stub user when none exists', async () => {
-      repo.findByPhone.mockResolvedValue(null);
-      await service.findOneOrCreateByPhone('+963944123456');
-      expect(repo.create).toHaveBeenCalledWith(
-        expect.objectContaining({ phone: '+963944123456', isProfileCompleted: false }),
-      );
-      expect(repo.save).toHaveBeenCalled();
-    });
-  });
-
-  describe('resolvePhotoUrl', () => {
-    it('returns null for a null key without hitting storage', async () => {
-      await expect(service.resolvePhotoUrl(null)).resolves.toBeNull();
-      expect(storageService.getAccessUrl).not.toHaveBeenCalled();
-    });
-    it('signs a URL for a present key', async () => {
-      storageService.getAccessUrl.mockResolvedValue({ url: 'https://cdn/x.png' });
-      await expect(service.resolvePhotoUrl('avatars/1.png')).resolves.toBe('https://cdn/x.png');
-    });
-  });
-
-  describe('updateMe', () => {
-    beforeEach(() => repo.findById.mockResolvedValue(user()));
-
-    it('validates the city when cityId is provided and invalidates the cache', async () => {
-      await service.updateMe(user(), { cityId: 3 });
-      expect(cityService.assertExists).toHaveBeenCalledWith(3);
-      expect(cacheService.delete).toHaveBeenCalledWith('auth:user:user:1');
-    });
-
-    it('skips city validation when cityId is omitted', async () => {
-      await service.updateMe(user(), { firstName: 'Sara' } as never);
-      expect(cityService.assertExists).not.toHaveBeenCalled();
-    });
+    repository.findByPhone.mockResolvedValueOnce(null);
+    await service.findOrCreateByPhone('+963936000002');
+    expect(repository.create).toHaveBeenCalledWith({ phone: '+963936000002' });
   });
 
   describe('completeProfile', () => {
-    it('rejects when the profile is already completed', async () => {
-      repo.findById.mockResolvedValue(user({ isProfileCompleted: true }));
-      await expect(service.completeProfile(user(), { cityId: 2 } as never)).rejects.toThrow(
-        BadRequestException,
-      );
+    it('saves the profile and refreshes what the guards know about the user', async () => {
+      await expect(service.completeProfile(1, profile)).resolves.toMatchObject({
+        ...profile,
+        isProfileCompleted: true,
+      });
+      expect(principals.invalidate).toHaveBeenCalledWith(Role.USER, 1);
     });
-    it('marks the profile completed and validates the city', async () => {
-      repo.findById.mockResolvedValue(user({ isProfileCompleted: false }));
-      const saved = await service.completeProfile(user(), { cityId: 2 } as never);
-      expect(cityService.assertExists).toHaveBeenCalledWith(2);
-      expect(saved.isProfileCompleted).toBe(true);
+
+    it('happens once', async () => {
+      saved.isProfileCompleted = true;
+
+      await expect(service.completeProfile(1, profile)).rejects.toMatchObject({
+        code: 'USER_PROFILE_ALREADY_COMPLETED',
+      });
     });
   });
 
-  describe('createByAdmin', () => {
-    it('rejects a phone already in use', async () => {
-      repo.findByPhone.mockResolvedValue(user());
-      await expect(
-        service.createByAdmin({ phone: '+963944123456', cityId: 1 } as never),
-      ).rejects.toThrow(ConflictException);
+  it('checks the city of an update only when it changes', async () => {
+    await service.updateProfile(1, { firstName: 'Rami' });
+    expect(cityService.assertExists).not.toHaveBeenCalled();
+
+    await service.updateProfile(1, { cityId: 3 });
+    expect(cityService.assertExists).toHaveBeenCalledWith(3);
+  });
+
+  describe('updatePhoto', () => {
+    it('removes the old photo only after the new one is saved', async () => {
+      const steps: string[] = [];
+      storageService.upload.mockImplementation(() => {
+        steps.push('upload');
+        return Promise.resolve({ key: 'public/avatars/users/new.jpeg' });
+      });
+      repository.update.mockImplementationOnce(() => {
+        steps.push('save');
+        return Promise.resolve();
+      });
+      storageService.discard.mockImplementationOnce((key: string) => {
+        steps.push(`discard ${key}`);
+        return Promise.resolve();
+      });
+
+      await service.updatePhoto(1, undefined);
+
+      expect(steps).toEqual(['upload', 'save', 'discard public/avatars/users/old.jpeg']);
+      // Only the photo: the account may have been deactivated during the upload.
+      expect(repository.update).toHaveBeenCalledWith(1, {
+        photoKey: 'public/avatars/users/new.jpeg',
+      });
     });
-    it('creates a completed user after validating the city', async () => {
-      repo.findByPhone.mockResolvedValue(null);
-      await service.createByAdmin({ phone: '+963944999888', cityId: 1 } as never);
-      expect(cityService.assertExists).toHaveBeenCalledWith(1);
-      expect(repo.create).toHaveBeenCalledWith(
-        expect.objectContaining({ isProfileCompleted: true }),
-      );
+
+    it('keeps the old photo when saving fails', async () => {
+      storageService.upload.mockResolvedValue({ key: 'new' });
+      repository.update.mockRejectedValueOnce(new Error('offline'));
+
+      await expect(service.updatePhoto(1, undefined)).rejects.toThrow('offline');
+      expect(storageService.discard).not.toHaveBeenCalled();
     });
   });
 
-  describe('deactivateByAdmin / activateByAdmin', () => {
-    beforeEach(() => repo.findById.mockResolvedValue(user()));
+  describe('administration', () => {
+    it('creates a user whose profile is complete', async () => {
+      const dto = { ...profile, phone: '+963936000009' };
 
-    it('disables the account, kills sessions, and drops the cache', async () => {
-      const updated = await service.deactivateByAdmin(1);
-      expect(updated.isActive).toBe(false);
-      expect(refreshTokenService.revokeAllForUser).toHaveBeenCalledWith(1, Role.USER);
-      expect(cacheService.delete).toHaveBeenCalledWith('auth:user:user:1');
+      await expect(service.create(dto)).resolves.toMatchObject({ isProfileCompleted: true });
+
+      repository.existsByPhone.mockResolvedValue(true);
+      await expect(service.create(dto)).rejects.toMatchObject({ code: 'USER_PHONE_TAKEN' });
     });
 
-    it('re-enables the account and drops the cache', async () => {
-      const updated = await service.activateByAdmin(1);
-      expect(updated.isActive).toBe(true);
-      expect(cacheService.delete).toHaveBeenCalledWith('auth:user:user:1');
-    });
-  });
+    it('signs a deactivated user out everywhere, at once', async () => {
+      await expect(service.deactivate(1)).resolves.toMatchObject({ isActive: false });
 
-  describe('assertProfileCompleted', () => {
-    it('throws when the profile is incomplete', () => {
-      expect(() => service.assertProfileCompleted(user({ isProfileCompleted: false }))).toThrow(
-        BadRequestException,
-      );
+      expect(principals.invalidate).toHaveBeenCalledWith(Role.USER, 1);
+      expect(sessionService.closeAll).toHaveBeenCalledWith(Role.USER, 1);
     });
-    it('passes when complete', () => {
-      expect(() =>
-        service.assertProfileCompleted(user({ isProfileCompleted: true })),
-      ).not.toThrow();
+
+    it('reactivates a user', async () => {
+      await expect(service.activate(1)).resolves.toMatchObject({ isActive: true });
+
+      expect(principals.invalidate).toHaveBeenCalledWith(Role.USER, 1);
     });
   });
 
-  it('delegates admin pagination to the repository', async () => {
-    repo.findPageForAdmin.mockResolvedValue({ data: [], pagination: {} });
-    await service.findPageForAdmin({ page: 1, limit: 10 } as never);
-    expect(repo.findPageForAdmin).toHaveBeenCalled();
+  it('builds a response with the link of the photo, or without one', async () => {
+    await expect(service.buildResponseDto(user)).resolves.toMatchObject({
+      role: Role.USER,
+      photoUrl: 'https://cdn/public/avatars/users/old.jpeg',
+    });
+    await expect(service.buildResponseDto({ ...user, photoKey: null })).resolves.toMatchObject({
+      photoUrl: null,
+    });
   });
 });

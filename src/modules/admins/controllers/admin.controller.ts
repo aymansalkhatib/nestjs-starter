@@ -1,14 +1,23 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Patch,
+  Post,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 
 import { CurrentUser } from 'core/decorators/current-user.decorator';
 import { Protected } from 'core/decorators/protected.decorator';
 import { Role } from 'domain/enums/role.enum';
-import { MulterFile } from 'infrastructure/storage/http/multer.adapter';
-import { ProcessedFile, UploadSingle } from 'infrastructure/storage/http';
-import { UploadThrottle } from 'infrastructure/throttle';
+import { AuthThrottle, UploadThrottle } from 'infrastructure/throttle';
+
 import { AdminResponseDto } from '../dto/admin-response.dto';
-import { UpdateMeDto } from '../dto/update-me.dto';
-import { AdminEntity } from '../entities/admin.entity';
+import { UpdateAdminMeDto } from '../dto/update-admin-me.dto';
 import { AdminService } from '../services/admin.service';
 
 @Protected(Role.ADMIN)
@@ -17,28 +26,28 @@ export class AdminController {
   constructor(private readonly adminService: AdminService) {}
 
   @Get()
-  async me(@CurrentUser() admin: AdminEntity): Promise<AdminResponseDto> {
-    return this.adminService.buildResponseDto(admin);
+  async findMe(@CurrentUser('id') id: number): Promise<AdminResponseDto> {
+    return this.adminService.buildResponseDto(await this.adminService.findByIdOrFail(id));
   }
 
-  @UploadThrottle()
+  /** Checks a password, so it has the rate limit of a sign-in. */
+  @Patch()
+  @AuthThrottle()
+  async updateMe(
+    @CurrentUser('id') id: number,
+    @Body() dto: UpdateAdminMeDto,
+  ): Promise<AdminResponseDto> {
+    return this.adminService.buildResponseDto(await this.adminService.updateMe(id, dto));
+  }
+
   @Post('photo')
   @HttpCode(HttpStatus.OK)
-  @UploadSingle('photo')
-  async uploadPhoto(
-    @CurrentUser() admin: AdminEntity,
-    @ProcessedFile() file: MulterFile,
+  @UploadThrottle()
+  @UseInterceptors(FileInterceptor('photo'))
+  async updatePhoto(
+    @CurrentUser('id') id: number,
+    @UploadedFile() photo?: Express.Multer.File,
   ): Promise<AdminResponseDto> {
-    const updated = await this.adminService.uploadPhoto(admin, file);
-    return this.adminService.buildResponseDto(updated);
-  }
-
-  @Patch()
-  async updateMe(
-    @CurrentUser() admin: AdminEntity,
-    @Body() dto: UpdateMeDto,
-  ): Promise<AdminResponseDto> {
-    const updated = await this.adminService.updateMe(admin, dto);
-    return this.adminService.buildResponseDto(updated);
+    return this.adminService.buildResponseDto(await this.adminService.updatePhoto(id, photo));
   }
 }

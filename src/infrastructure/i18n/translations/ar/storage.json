@@ -1,0 +1,15 @@
+{
+  "errors": {
+    "file_content_mismatch": "محتوى الملف لا يطابق نوعه.",
+    "file_empty": "الملف فارغ.",
+    "file_not_found": "الملف غير موجود.",
+    "file_required": "اختر ملفاً لرفعه.",
+    "file_too_large": "حجم الملف أكبر من الحد المسموح به وهو {max}.",
+    "file_type_not_allowed": "نوع الملف غير مسموح به. الأنواع المسموحة: {allowed}.",
+    "image_too_large": "أبعاد الصورة يجب ألا تزيد على {maxWidth}×{maxHeight} بكسل.",
+    "image_too_small": "أبعاد الصورة يجب ألا تقل عن {minWidth}×{minHeight} بكسل.",
+    "image_unreadable": "تعذرت قراءة الصورة. الرجاء تجربة ملف آخر.",
+    "link_invalid": "هذا الرابط غير صالح أو انتهت صلاحيته.",
+    "unavailable": "خدمة تخزين الملفات غير متاحة حالياً. الرجاء المحاولة لاحقاً."
+  }
+}

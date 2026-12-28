@@ -1,41 +1,35 @@
 import { z } from 'zod';
-import { Environment } from '../env.constant';
+
+import { Environment } from '../environment.enum';
 
 export const otpSchema = z.object({
-  OTP_TTL_SECONDS: z.coerce.number().int().positive(),
-  OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().positive(),
-  OTP_MAX_VERIFY_ATTEMPTS: z.coerce.number().int().positive(),
-  OTP_CODE_LENGTH: z.coerce.number().int().min(4).max(10),
+  OTP_CODE_LENGTH: z.coerce.number().int().min(4).max(10).default(6),
+  OTP_TTL_SECONDS: z.coerce.number().int().positive().default(300),
+  OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().positive().default(60),
 
-  // Rolling window (seconds) for counting failed verify attempts per phone+purpose,
-  // paired with OTP_PHONE_MAX_FAILURES_PER_WINDOW to block code-reissue bypass.
-  OTP_PHONE_LOCK_WINDOW_SECONDS: z.coerce.number().int().positive(),
-  OTP_PHONE_MAX_FAILURES_PER_WINDOW: z.coerce.number().int().positive(),
+  // Wrong guesses allowed per code, then per phone across codes, so asking for a
+  // new code does not reset the count.
+  OTP_MAX_VERIFY_ATTEMPTS: z.coerce.number().int().positive().default(5),
+  OTP_PHONE_LOCK_WINDOW_SECONDS: z.coerce.number().int().positive().default(14_400),
+  OTP_PHONE_MAX_FAILURES_PER_WINDOW: z.coerce.number().int().positive().default(30),
 
-  // Rolling window (seconds) for counting OTP issue requests per phone+purpose,
-  // paired with OTP_MAX_ISSUES_PER_WINDOW to prevent SMS flooding.
-  OTP_ISSUE_WINDOW_SECONDS: z.coerce.number().int().positive(),
-  OTP_MAX_ISSUES_PER_WINDOW: z.coerce.number().int().positive(),
+  // Codes sent per phone, so nobody can flood a number with messages.
+  OTP_ISSUE_WINDOW_SECONDS: z.coerce.number().int().positive().default(3600),
+  OTP_MAX_ISSUES_PER_WINDOW: z.coerce.number().int().positive().default(3),
 
-  // If set, OtpService.issue() stores hash(this code) regardless of the generated
-  // random code. Useful for development. Empty / unset = real codes.
-  // Cross-validated by refineOtpConfig: forbidden when NODE_ENV=production so a
-  // leaked dev env var can never silently make every issued OTP identical.
-  OTP_FIXED_CODE: z.string().optional(),
+  // Development and test only: every issued code becomes this value.
+  OTP_FIXED_CODE: z.string().regex(/^\d*$/, 'digits only').optional(),
 });
 
-export const refineOtpConfig = (
-  value: { NODE_ENV: Environment; OTP_FIXED_CODE?: string },
+export function refineOtp(
+  env: z.infer<typeof otpSchema> & { NODE_ENV: Environment },
   ctx: z.RefinementCtx,
-): void => {
-  if (value.NODE_ENV === Environment.PRODUCTION && value.OTP_FIXED_CODE) {
+): void {
+  if (env.NODE_ENV === Environment.PRODUCTION && env.OTP_FIXED_CODE) {
     ctx.addIssue({
       code: 'custom',
       path: ['OTP_FIXED_CODE'],
-      message:
-        'OTP_FIXED_CODE must not be set when NODE_ENV=production — a fixed OTP code in production would make every issued code identical and is a critical security flaw.',
+      message: 'remove it in production: it would make every code identical',
     });
   }
-};
-
-export type OtpConfig = z.infer<typeof otpSchema>;
+}

@@ -1,42 +1,17 @@
-import {
-  CanActivate,
-  ExecutionContext,
-  ForbiddenException,
-  Injectable,
-} from '@nestjs/common';
-import { Request } from 'express';
+import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import type { Request } from 'express';
 
-import { Role } from 'domain/enums/role.enum';
-import { Translator } from 'infrastructure/i18n';
+import { AppException } from 'core/exceptions/app.exception';
 
-interface AuthenticatedUser {
-  isProfileCompleted?: boolean;
-}
-
-/**
- * Blocks USER requests whose profile is not yet completed. All other
- * roles bypass this guard. Must run AFTER JwtAuthGuard so that
- * `request.user` is already populated — the @RequireCompletedProfile()
- * decorator handles registration order.
- */
+/** Stops accounts that still have to complete their profile. Use `@RequireCompletedProfile()`. */
 @Injectable()
 export class ProfileCompletionGuard implements CanActivate {
-  constructor(private readonly translator: Translator) {}
-
   canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest<Request>();
-
-    if (request.user?.role !== Role.USER) {
-      return true;
+    const { user } = context.switchToHttp().getRequest<Request>();
+    // Undefined for roles without onboarding: only an explicit false blocks.
+    if (user?.isProfileCompleted === false) {
+      throw AppException.forbidden('auth.errors.profile_not_completed');
     }
-
-    const user = request.user as AuthenticatedUser;
-    if (user.isProfileCompleted !== true) {
-      throw new ForbiddenException(
-        this.translator.tr('user.errors.profile_not_completed'),
-      );
-    }
-
     return true;
   }
 }

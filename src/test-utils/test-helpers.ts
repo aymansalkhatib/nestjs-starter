@@ -1,48 +1,40 @@
 import { ExecutionContext } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+
+import { AppConfigService, EnvironmentConfig } from 'infrastructure/config';
 import { Translator } from 'infrastructure/i18n';
 
-/**
- * Translator stub whose `tr` echoes the translation key, so specs can assert
- * on the key that a service/guard chose without booting nestjs-i18n.
- */
-export function createTranslatorMock(): jest.Mocked<Pick<Translator, 'tr'>> & Translator {
-  return {
-    tr: jest.fn((key: string) => key),
-  } as unknown as jest.Mocked<Pick<Translator, 'tr'>> & Translator;
+/** Config that answers with the given variables only. */
+export function createConfigMock(env: Partial<EnvironmentConfig>): AppConfigService {
+  return new AppConfigService(env as EnvironmentConfig);
 }
 
-interface ExecutionContextOverrides {
-  request?: Record<string, unknown>;
-  response?: Record<string, unknown>;
-  handler?: () => void;
-  cls?: new () => unknown;
+/** Translator that returns the key, so a test can assert which message was chosen. */
+export function createTranslatorMock(): Translator {
+  const echoKey = (key: string): string => key;
+  return { tr: jest.fn(echoKey), trDynamic: jest.fn(echoKey) } as unknown as Translator;
 }
 
-/**
- * Minimal HTTP ExecutionContext for guard/interceptor specs. `getHandler`
- * and `getClass` return stable references so a mocked Reflector can key off
- * them; the HTTP host exposes the supplied request/response.
- */
+/** An Express request with the given headers, for code that reads them with `request.get`. */
+export function createRequest(headers: Record<string, string> = {}, fields: object = {}) {
+  return { headers, get: (name: string) => headers[name.toLowerCase()], ...fields };
+}
+
+/** HTTP context around a request and a response, for guards, interceptors and filters. */
 export function createExecutionContext(
-  overrides: ExecutionContextOverrides = {},
+  request: object = createRequest(),
+  response: object = {},
 ): ExecutionContext {
-  const handler = overrides.handler ?? ((): void => {});
-  const cls = overrides.cls ?? class TestTarget {};
-  const request = overrides.request ?? {};
-  const response = overrides.response ?? {};
-
   return {
-    switchToHttp: () => ({
-      getRequest: <T>() => request as T,
-      getResponse: <T>() => response as T,
-      getNext: <T>() => undefined as T,
-    }),
-    getHandler: () => handler,
-    getClass: () => cls,
-    getArgs: () => [] as unknown[],
-    getArgByIndex: () => undefined,
-    switchToRpc: () => ({}) as never,
-    switchToWs: () => ({}) as never,
-    getType: () => 'http',
+    getClass: () => class {},
+    getHandler: () => () => undefined,
+    switchToHttp: () => ({ getRequest: () => request, getResponse: () => response }),
   } as unknown as ExecutionContext;
+}
+
+/** Reads a payload into a DTO the way a request is read, and lists the fields that fail. */
+export function validateDto<T extends object>(dtoClass: new () => T, payload: object) {
+  const dto = plainToInstance(dtoClass, payload);
+  return { dto, invalidFields: validateSync(dto).map(({ property }) => property) };
 }

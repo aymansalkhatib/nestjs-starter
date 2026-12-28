@@ -2,94 +2,51 @@
 
 # NestJS Starter
 
-**A production-ready [NestJS](https://nestjs.com) 11 + PostgreSQL boilerplate for secure REST APIs.**
+**A production-ready [NestJS](https://nestjs.com) 12 + PostgreSQL base project for secure REST APIs.**
 
-JWT auth with refresh-token rotation, role-based access control, Arabic/English i18n, file storage, phone OTP login, push notifications, rate limiting, Zod-validated config, and reviewed TypeORM migrations — so a new backend starts on solid foundations instead of a blank `main.ts`.
+Sessions with refresh-token rotation, roles, Arabic and English, file storage, phone sign-in, push
+notifications, rate limiting, validated configuration and reviewed migrations, with one response shape
+and one error format across the whole API.
 
 [![CI](https://github.com/aymansalkhatib/nestjs-starter/actions/workflows/ci.yml/badge.svg)](https://github.com/aymansalkhatib/nestjs-starter/actions/workflows/ci.yml)
-[![NestJS](https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs&logoColor=white)](https://nestjs.com)
+[![NestJS](https://img.shields.io/badge/NestJS-12-E0234E?logo=nestjs&logoColor=white)](https://nestjs.com)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![TypeORM](https://img.shields.io/badge/TypeORM-0.3-FE0803)](https://typeorm.io)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org)
-[![Node](https://img.shields.io/badge/Node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org)
-[![Tests](https://img.shields.io/badge/tests-409%20passing-success)](#testing)
-[![Coverage](https://img.shields.io/badge/coverage-95%25-success)](#testing)
+[![TypeORM](https://img.shields.io/badge/TypeORM-1-FE0803)](https://typeorm.io)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org)
+[![Node](https://img.shields.io/badge/Node-%3E%3D24-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 
 </div>
 
-> **Reusable base project.** The shipped feature modules (admins, users, cities, areas, OTPs, refresh tokens) are intentionally small and generic — they demonstrate the conventions for auth, lookups, and CRUD. Replace them with your own domain; the entire `infrastructure/` layer is reusable as-is. See [Make it yours](#make-it-yours).
+The feature modules (admins, users, cities, areas) are small samples that show the conventions. Keep the
+ones you need and replace the rest: [Start your project](#start-your-project).
 
-## Table of Contents
+## Contents
 
-- [Features](#features)
-- [Tech Stack](#tech-stack)
-- [Quick Start](#quick-start)
-- [API Overview](#api-overview)
-- [Project Structure](#project-structure)
-- [Conventions](#conventions)
-- [Environment Variables](#environment-variables)
-- [Database & Migrations](#database--migrations)
-- [Seeding](#seeding)
-- [Internationalization](#internationalization)
+- [Quick start](#quick-start)
+- [What is inside](#what-is-inside)
+- [API](#api)
+- [Project structure](#project-structure)
+- [Configuration](#configuration)
+- [Database](#database)
+- [Translations](#translations)
 - [Testing](#testing)
-- [Docker](#docker)
-- [Make it yours](#make-it-yours)
+- [Deployment](#deployment)
+- [Working with Claude Code](#working-with-claude-code)
+- [Start your project](#start-your-project)
 - [Scripts](#scripts)
-- [License](#license)
 
-## Features
+## Quick start
 
-- 🔐 **Authentication & sessions** — Admin (username + password) and User (phone + OTP) flows, with OTP delivery behind a notifier interface (a mock is included). Short-lived JWT access tokens (HS256 pinned) plus **opaque, hashed, DB-backed refresh tokens with rotation and reuse/theft detection**.
-- 🛡️ **Role-based access control** — one `@Protected(Role.X)` decorator and a resolver registry. The global guard is **fail-closed** (every route needs a token unless marked `@Public()`), hydrates the principal without any feature module importing another's repository, and enforces a soft `is_active` account gate.
-- 🌍 **i18n out of the box** — Arabic + English via `nestjs-i18n`, with a **type-safe, auto-generated translation-key union** and localized validation messages.
-- 📦 **File storage abstraction** — local filesystem or Supabase, signed URLs for private files, **magic-byte content validation**, and Sharp-based image processing.
-- 🔔 **Push notifications** — Firebase Cloud Messaging, with a no-op driver when Firebase isn't configured.
-- 🚦 **Rate limiting** — a global per-IP limit plus stricter named throttlers for auth and upload routes, shared across instances through Redis when `CACHE_DRIVER=redis`.
-- ✅ **Validated configuration** — every environment variable is parsed and validated by **Zod** at boot; the app refuses to start on missing or malformed values.
-- 🗃️ **Reviewed migrations** — schema-scoped TypeORM migrations that test and production apply automatically on boot.
-- 📑 **Consistent API surface** — `{ data, pagination? }` response envelope, opt-in snake_case, UTC date serialization, `X-Request-Id` correlation IDs, and a global exception filter mapping DB/JWT/Multer errors to clean responses.
-- 🩺 **Health probes** — `/healthz` (liveness) and `/healthz/ready` (database readiness), kept outside the versioned API for load balancers and Kubernetes.
-- 🧪 **Tested & CI-ready** — 409 unit tests at ~95% line coverage on the logic layers, an e2e suite with a Postgres-backed auth flow, and a GitHub Actions pipeline.
-- 🐳 **Deployable** — multi-stage Dockerfile (non-root, healthcheck) and helmet/CORS/compression/body-limit/trust-proxy hardening wired in `bootstrap/`.
-- 📮 **Postman collection** — every API endpoint with example bodies; tokens are captured automatically when you log in.
-
-## Tech Stack
-
-- **[NestJS 11](https://nestjs.com)** with the Nest CLI build pipeline
-- **[TypeORM 0.3](https://typeorm.io)** + **[PostgreSQL](https://www.postgresql.org)** with reviewed migrations
-- **[Zod](https://zod.dev)** for environment validation
-- **[nestjs-i18n](https://nestjs-i18n.com)** (Arabic + English by default, easy to extend)
-- **JWT** access tokens (`jsonwebtoken`, HS256 pinned) + opaque refresh-token rotation
-- **[class-validator](https://github.com/typestack/class-validator)** with localized error messages
-- **Storage**: local FS or **[Supabase](https://supabase.com)** (signed URLs for private files), **[Sharp](https://sharp.pixelplumbing.com)** image processing
-- **Notifications**: **[Firebase Admin](https://firebase.google.com/docs/admin/setup)** push; OTP delivery through a pluggable notifier (mock included)
-- **[Helmet](https://helmetjs.github.io) + compression + CORS + body limits + trust-proxy** wired in `bootstrap/`
-- **[Jest](https://jestjs.io)** unit + e2e, **[ESLint](https://eslint.org)** + **[Prettier](https://prettier.io)**
-
-## Quick Start
-
-**Prerequisites:** Node.js ≥ 20 and PostgreSQL 14+ (Redis is optional — only needed for `CACHE_DRIVER=redis`).
+You need Node.js 24.15 or later and Docker.
 
 ```bash
-# 1. Install dependencies
 npm install
-
-# 2. Start PostgreSQL. This matches the committed defaults in env/.env.development
-#    (no real secrets) — or point that file at your own instance.
-docker run -d --name nestjs-starter-db -p 5432:5432 -e POSTGRES_PASSWORD=password postgres:16-alpine
-
-# 3. (Optional) Seed sample lookups, an admin, and demo users
-npm run seed:dev
-
-# 4. Run in watch mode
-npm run start:dev
+docker compose up -d     # PostgreSQL and Redis
+npm run seed:dev         # sample cities, areas, users, and the first admin
+npm run start:dev        # http://localhost:3000
 ```
 
-No migration step is needed locally: in development the app creates the database and schema on first boot and syncs the tables from your entities. The server listens on `PORT` (honored first, for platforms that inject it) or `APP_PORT` (default `3000`).
-
-### Try it
-
-Log in as the seeded admin:
+Sign in as the admin:
 
 ```bash
 curl -X POST http://localhost:3000/api/v1/auth/admin/login \
@@ -97,29 +54,11 @@ curl -X POST http://localhost:3000/api/v1/auth/admin/login \
   -d '{"username":"admin","password":"Admin@12345"}'
 ```
 
-```json
-{
-  "data": {
-    "accessToken": "eyJhbGciOiJIUzI1NiIs...",
-    "refreshToken": "c2Vzc2lvbi1yZWZyZXNo...",
-    "user": {
-      "role": "admin",
-      "id": 1,
-      "username": "admin",
-      "firstName": "Admin",
-      "lastName": "User",
-      "phone": null,
-      "photoUrl": null,
-      "createdAt": "2026-10-04T10:25:32.573Z",
-      "updatedAt": "2026-10-04T10:25:32.573Z"
-    }
-  }
-}
-```
+Send the `accessToken` you get back as `Authorization: Bearer <token>`, for example to
+`GET /api/v1/admin/me`.
 
-Send the access token as `Authorization: Bearer <accessToken>` to call protected routes such as `GET /api/v1/admin/me`.
-
-Users sign in with a phone OTP. The starter ships a mock sender that writes the code to the server log instead of sending it, and in development `OTP_FIXED_CODE=000000` keeps it predictable:
+Users sign in with a code sent to their phone. In development the code is always `000000` and is written
+to the log instead of being sent:
 
 ```bash
 curl -X POST http://localhost:3000/api/v1/auth/user/otp/request \
@@ -129,216 +68,240 @@ curl -X POST http://localhost:3000/api/v1/auth/user/otp/verify \
   -H 'Content-Type: application/json' -d '{"phone":"0936000001","code":"000000"}'
 ```
 
-## API Overview
+For the other requests, import
+[`postman/nestjs-starter.postman_collection.json`](postman/nestjs-starter.postman_collection.json) and set
+`base_url`. Signing in saves the tokens for you.
 
-Feature routes are versioned under `/api/v1`; the paths below are relative to it. Health probes (`GET /healthz`, `GET /healthz/ready`) and local file serving (`/storage/...`) sit outside the prefix.
+## What is inside
 
-| Area                  | Endpoints                                                                                         | Access                 |
-| --------------------- | ------------------------------------------------------------------------------------------------- | ---------------------- |
-| Admin auth            | `POST /auth/admin/login`                                                                          | Public                 |
-| User auth (phone OTP) | `POST /auth/user/otp/request` · `POST /auth/user/otp/verify`                                      | Public                 |
-| Sessions              | `POST /auth/refresh` · `POST /auth/logout`                                                        | Public (refresh token) |
-| Admin profile         | `GET /admin/me` · `PATCH /admin/me` · `POST /admin/me/photo`                                      | Admin                  |
-| User profile          | `GET /user/me` · `PATCH /user/me` · `POST /user/me/photo` · `POST /user/me/complete-profile`      | User                   |
-| User management       | `GET /admin/users` · `POST /admin/users` · `GET /admin/users/:id`                                 | Admin                  |
-|                       | `PATCH /admin/users/:id/activate` · `PATCH /admin/users/:id/deactivate`                           | Admin                  |
-| Cities & areas        | `GET /cities` · `GET /cities/:id` — same for `/areas`                                             | Public                 |
-|                       | `POST /cities/admin` · `PATCH /cities/admin/:id` · `DELETE /cities/admin/:id` — same for `/areas` | Admin                  |
+- **Sessions.** Short access tokens (JWT) and single-use refresh tokens, stored as hashes. A refresh token
+  that was copied closes its session, and a change of password signs every device out at once.
+- **Roles.** Every route needs a token unless it is marked `@Public()`, and `@Protected(Role.ADMIN)` limits
+  it further. Disabling an account applies to its next request.
+- **Sign-in by password or phone.** Admins use a password, users a one-time code, with limits per code, per
+  phone and per IP that hold under parallel requests.
+- **One API contract.** The same response and error shape everywhere, asserted by the end-to-end tests.
+- **Arabic and English.** Error messages, validation messages and field labels, with keys the compiler
+  checks.
+- **File storage.** Local disk or [Supabase](https://supabase.com), public or behind signed links. Files are
+  checked by content, and photos are turned upright and shrunk.
+- **Push notifications** through Firebase, and a disabled stand-in when it is not configured.
+- **Safe defaults.** Strict browser headers, answers no cache stores, unknown fields refused, bounded bodies and
+  uploads, logs without personal data.
+- **Rate limits and cache**, shared through Redis or kept in memory. The API keeps working while Redis is
+  down.
+- **Configuration checked at startup.** The app does not start with a missing or malformed variable, nor with
+  a placeholder secret in production.
+- **Migrations** generated from the entities and checked against them in CI.
+- **Conventions enforced by tools**: strict TypeScript, type-aware ESLint, layer boundaries, formatting.
 
-For ready-made requests, import [`postman/collections/nest-starter.postman_collection.json`](postman/collections/nest-starter.postman_collection.json) into Postman, set `base_url`, and log in — the collection stores the returned tokens for you. Each feature module also ships its own collection under `src/modules/*/postman/`.
+## API
 
-### Session lifecycle
+Routes are under `/api/v1`. The probes (`/healthz`, `/healthz/ready`) and the files of the local storage
+(`/storage/...`) are outside it.
 
-Refresh tokens are single-use. Replaying a spent one is treated as theft and revokes the whole token family:
+| Area | Routes | Access |
+| --- | --- | --- |
+| Admin sign-in | `POST /auth/admin/login` | public |
+| User sign-in | `POST /auth/user/otp/request`, `POST /auth/user/otp/verify` | public |
+| Sessions | `POST /auth/refresh`, `POST /auth/logout` | refresh token |
+| Own account | `GET`, `PATCH /admin/me`, `POST /admin/me/photo` | admin |
+| Own account | `GET`, `PATCH /user/me`, `POST /user/me/photo`, `POST /user/me/complete-profile` | user |
+| Users | `GET`, `POST /admin/users`, `GET /admin/users/:id`, `PATCH /admin/users/:id/activate`, `.../deactivate` | admin |
+| Cities, areas | `GET /cities`, `GET /cities/:id` (the same for `/areas`) | public |
+| Cities, areas | `POST /admin/cities`, `PATCH`, `DELETE /admin/cities/:id` (the same for `/admin/areas`) | admin |
 
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant API
-    participant X as Attacker
-    C->>API: POST /auth/admin/login
-    API-->>C: access token (JWT) + refresh token R1
-    C->>API: POST /auth/refresh with R1
-    API-->>C: new access token + R2 (R1 is now spent)
-    X->>API: POST /auth/refresh with stolen R1
-    API-->>X: 401 Unauthorized
-    Note over API: Reuse detected, the whole family is revoked and R2 stops working too
-```
+### Responses
 
-## Project Structure
-
-```text
-src/
-├── bootstrap/        # main.ts wiring: security, body limits, routing, DI
-├── core/             # Cross-cutting NestJS plumbing: guards, decorators,
-│                     # interceptors, middlewares, pagination, filters, pipes,
-│                     # auth resolver registry
-├── domain/           # Cross-module entities + enums (BaseAccountEntity, Role, ...)
-├── infrastructure/   # Reusable platform modules: config, database, i18n,
-│                     # jwt, storage, notifications, whatsapp-client, throttle, cache
-├── modules/          # Feature modules — each owns its repository,
-│                     # entities, DTOs, controllers, and services
-├── database/         # TypeORM migrations
-├── scripts/          # Operational scripts: i18n key check, seeder pipeline
-├── shared/           # Tiny pure utils + ambient types
-├── app.module.ts
-└── main.ts
-test/                 # End-to-end (e2e) test suite
-```
-
-Each infrastructure subfolder ships its own short README:
-
-- [bootstrap/](src/bootstrap/README.md) — what happens between `NestFactory.create` and `app.listen`
-- [core/](src/core/README.md) — `@Protected()`, `JwtAuthGuard`, pagination, response transforms
-- [infrastructure/config/](src/infrastructure/config/README.md) — env vars + Zod validation
-- [infrastructure/database/](src/infrastructure/database/README.md) — schema scoping, migration utils
-- [infrastructure/i18n/](src/infrastructure/i18n/README.md) — `Translator`, key generation, language resolution
-- [infrastructure/jwt/](src/infrastructure/jwt/README.md) — access-token signing + verification
-- [infrastructure/notifications/](src/infrastructure/notifications/README.md) — Firebase push
-- [infrastructure/storage/](src/infrastructure/storage/README.md) — file uploads (local / Supabase)
-- [infrastructure/throttle/](src/infrastructure/throttle/README.md) — global + auth rate limiting
-- [infrastructure/whatsapp-client/](src/infrastructure/whatsapp-client/README.md) — OTP delivery seam (mock included)
-- [scripts/](src/scripts/README.md) — i18n validation + seed pipeline
-
-## Conventions
-
-- Anything entity-specific lives inside the feature module that owns the entity — including admin-facing endpoints. `modules/admins/` is reserved for the Admin entity itself.
-- Repositories never cross module boundaries. Cross-feature reads go through the owning module's service.
-- Successful responses are wrapped as `{ data, pagination? }`; errors share one `{ statusCode, error, message }` shape.
-- JSON keys are camelCase by default. Send `X-Case-Format: snake` to use snake_case for both the request and the response.
-- Response language resolves from `?lang=ar|en`, `Accept-Language`, or the `X-Lang` header (first match wins; English is the fallback).
-- Validation errors return `400` with localized messages.
-
-A paginated list (`GET /api/v1/areas?page=1&limit=2`):
+Every successful response has its content in `data`. A list with pages adds `pagination`. A deletion answers
+`204` with no body.
 
 ```json
 {
-  "data": [
-    { "id": 1, "cityId": 1, "nameEn": "Old Damascus", "nameAr": "دمشق القديمة" },
-    { "id": 2, "cityId": 1, "nameEn": "Mezzeh", "nameAr": "المزة" }
-  ],
+  "data": [{ "id": 1, "cityId": 1, "nameEn": "Old Damascus", "nameAr": "دمشق القديمة" }],
   "pagination": {
-    "total": 210, "page": 1, "limit": 2, "totalPages": 105,
+    "total": 210, "page": 1, "limit": 10, "totalPages": 21,
     "nextPage": 2, "prevPage": null, "hasNextPage": true, "hasPrevPage": false
   }
 }
 ```
 
-An error:
+### Errors
+
+Every error, whatever raised it and at any address, has the same four fields:
 
 ```json
-{ "statusCode": 400, "error": "BAD_REQUEST", "message": "username is too short." }
+{
+  "statusCode": 400,
+  "error": "VALIDATION_FAILED",
+  "message": "Username is required.",
+  "errors": [{ "field": "username", "message": "Username is required." }]
+}
 ```
 
-In development, errors also carry a `context` block (path, method, stack) unless the request sends `x-developer-mode: false`.
+- `error` is a stable code for your program: `CITY_NOT_FOUND`, `OTP_INVALID_CODE`, `TOO_MANY_REQUESTS`.
+- `message` is one sentence to show to the user, in their language.
+- `errors` names the invalid fields. It is empty for any other error.
 
-See [CLAUDE.md](CLAUDE.md) and `.claude/skills/` for the full conventions and scaffolding guides.
+The code and the message both come from one translation key: `city.errors.not_found` is `CITY_NOT_FOUND`. The
+files in [`translations/en`](src/infrastructure/i18n/translations/en) are therefore the full list. In
+development, errors also carry a `context` with the stack; send `x-developer-mode: false` to leave it out.
 
-## Environment Variables
+### Request headers
 
-Every variable is validated by Zod schemas in [src/infrastructure/config/schemas/](src/infrastructure/config/schemas/). The app refuses to boot on missing or malformed values — see those schemas for the authoritative list, and [`infrastructure/config/`](src/infrastructure/config/README.md) for an overview.
+| Header | Effect |
+| --- | --- |
+| `Authorization: Bearer <token>` | signs the request in |
+| `X-Lang: ar` | language of the messages. Without it, `Accept-Language` decides, then English |
+| `X-Case-Format: snake` | snake_case instead of camelCase, in the request and the response |
+| `X-Request-Id: <uuid>` | appears in the logs and comes back in the response. Created when missing |
 
-A few that almost always need attention before a fresh deploy:
+A `429` carries `Retry-After`, in seconds. Refresh a session one request at a time: each refresh token works once.
 
-| Variable            | Purpose                                                                      |
-| ------------------- | ---------------------------------------------------------------------------- |
-| `APP_URL`           | Public URL used for absolute links (storage signed URLs, etc.)               |
-| `DB_SCHEMA`         | Postgres schema used by all entities and migrations                          |
-| `JWT_ACCESS_SECRET` | HS256 signing key (min 32 chars)                                             |
-| `CORS_ORIGINS`      | Comma-separated origin allowlist — never `*` in production                   |
-| `TRUST_PROXY`       | Hops behind a reverse proxy. Must be correct for rate-limit IPs to work      |
-| `STORAGE_DRIVER`    | `local` or `supabase`                                                        |
-| `CACHE_DRIVER`      | `noop` or `redis` — `redis` also shares rate-limit counters across instances |
+## Project structure
 
-For production, copy `env/.env.production.example` to `env/.env.production` and replace every `CHANGE_ME_*` placeholder.
+```text
+src/
+├── main.ts, app.module.ts
+├── bootstrap/          what the HTTP server needs before it listens
+├── core/               the request pipeline: sign-in, validation, errors, pagination
+├── domain/             types several modules share
+├── infrastructure/     one folder per outside concern: database, storage, i18n, ...
+├── modules/            the features. Each owns its routes, rules and tables
+├── database/           migrations
+├── scripts/            the seeder
+└── shared/             pure functions
+test/                   end-to-end tests
+tools/                  scripts behind the i18n, Postman and migration commands
+```
 
-## Database & Migrations
+```mermaid
+flowchart LR
+    modules --> core & infrastructure
+    core --> infrastructure
+    modules & core & infrastructure --> domain & shared
+```
 
-| Environment       | Schema management                                                                      |
-| ----------------- | -------------------------------------------------------------------------------------- |
-| development       | Database and schema created on first boot; tables synced from entities (`synchronize`) |
-| test / production | `synchronize` off; pending migrations run automatically on boot                        |
+ESLint rejects an import against these arrows, and a module that reaches into the repository of another. More
+about each part:
+[core](src/core/README.md),
+[config](src/infrastructure/config/README.md),
+[database](src/infrastructure/database/README.md),
+[i18n](src/infrastructure/i18n/README.md),
+[notifications](src/infrastructure/notifications/README.md),
+[otp-sender](src/infrastructure/otp-sender/README.md),
+[redis and cache](src/infrastructure/redis/README.md),
+[storage](src/infrastructure/storage/README.md),
+[throttle](src/infrastructure/throttle/README.md).
+
+## Configuration
+
+`env/.env.development` and `env/.env.test` are committed and hold no secrets. To change a value on your machine
+only, create `env/.env.development.local`, which git ignores. In production, set the variables on the platform,
+or copy `env/.env.production.example` to `env/.env.production`. The npm scripts and the Docker image set
+`NODE_ENV`; the app does not start without it.
+
+These need a decision for every deployment:
+
+| Variable | Meaning |
+| --- | --- |
+| `APP_URL` | public address of the API, used in the links it returns |
+| `CORS_ORIGINS` | the web apps allowed to call it. `*` is refused in production |
+| `TRUST_PROXY` | number of proxies in front, `0` for none. Rate limits need the real address of the client |
+| `DB_SSL` | `true` unless the database is on a private network |
+| `JWT_ACCESS_SECRET` | `openssl rand -base64 48` |
+| `PHONE_DEFAULT_REGION` | country of numbers written without a code: `SY`, `SA`, ... |
+| `STORAGE_DRIVER` | `supabase`, or `local` with a persistent volume |
+| `CACHE_DRIVER` | `redis` as soon as two instances run |
+
+## Database
+
+The schema changes through migrations only, in every environment. The app applies pending ones when it starts.
 
 ```bash
-npm run migration:generate -- src/database/migrations/<Name>   # generate from entity diff
-npm run migration:run                                          # apply pending
-npm run migration:revert                                       # roll back the last one
-npm run migration:show                                         # list applied / pending
+# after changing an entity
+npm run migration:generate -- AddOrders
 ```
 
-- Every migration **must** start with `await scopeToConnectionSchema(queryRunner)` in both `up()` and `down()`; review generated SQL before committing it. See [`infrastructure/database/`](src/infrastructure/database/README.md) for why.
-- The migration CLI expects the target schema to exist; booting the app creates it.
-- The `:prod` variants (`migration:run:prod`, `migration:revert:prod`, `migration:show:prod`) run against the compiled `dist/`. When scaling to several replicas, run `migration:run:prod` once as a release step rather than letting every replica migrate on boot.
+Read the generated SQL, restart the app, and commit both files. `npm run migration:check` fails when the entities
+and the migrations disagree; CI runs it.
 
-## Seeding
+With several instances, run `npm run migration:run:prod` once per release, before starting them.
 
 ```bash
-npm run seed:dev    # development: truncates users/admins/areas, then seeds lookups, the admin, and demo users
-npm run seed:prod   # production: idempotent — upserts lookups and creates the admin if missing; never truncates
+npm run seed:dev     # empties the sample tables, then fills them. Development only
+npm run seed:prod    # adds the cities, the areas and the first admin. Safe to repeat
+npm run db:reset     # drops the development schema and starts over
 ```
 
-The sample lookups are Syria's 14 governorates and their areas. The admin comes from the `SEED_ADMIN_*` variables (`admin` / `Admin@12345` in development). The pipeline order is defined in [src/scripts/seed/seed-registry.ts](src/scripts/seed/seed-registry.ts). See [`scripts/`](src/scripts/README.md).
+## Translations
 
-## Internationalization
-
-JSON translation files live under `src/infrastructure/i18n/translations/{ar,en}/`. Add or edit keys there, then:
-
-```bash
-npm run i18n:sync
-```
-
-This validates parity between locales and regenerates `src/infrastructure/i18n/translation-keys.ts`. **Do not edit `translation-keys.ts` by hand** — it's overwritten on every run. See [`infrastructure/i18n/`](src/infrastructure/i18n/README.md).
+Edit the files in `src/infrastructure/i18n/translations/{ar,en}/`, then run `npm run i18n:sync`. It stops when a
+language misses a key or a `{placeholder}`, and otherwise updates the keys the compiler checks.
 
 ## Testing
 
-The suite is split into fast **unit tests** (co-located `*.spec.ts` next to the source) and an **e2e** suite (`test/`), following the NestJS convention.
-
 ```bash
-npm test            # unit tests
-npm run test:cov    # unit tests + coverage (enforces coverage thresholds)
-npm run test:e2e    # e2e tests (the Postgres-backed suite runs with RUN_DB_E2E=1)
+npm run check        # formatting, lint, types, translations, Postman, unit tests
+npm run test:cov     # unit tests with the coverage limits CI enforces
+npm run test:e2e     # the real app, against the services of `docker compose up -d`
 ```
 
-- **409 unit tests** covering services, guards, the refresh-token rotation/reuse logic, OTP lockout, validators, decorators, interceptors, middlewares, filters, pagination, cache, and utilities.
-- **~95% line coverage** on the unit-tested logic layers, enforced by `coverageThreshold` in [package.json](package.json). Pure framework wiring, declarative DTOs/schemas, and integration-only adapters (storage providers, Firebase) are scoped out of the unit-coverage gate and exercised by the e2e suite instead.
-- **E2E:** an infra-free HTTP-pipeline test runs anywhere. The full **auth-flow** test (admin login → refresh rotation → reuse detection → protected route) needs Postgres: CI runs it with `RUN_DB_E2E=1`, and you can too against a local database (settings come from `env/.env.test`).
-- **CI:** [.github/workflows/ci.yml](.github/workflows/ci.yml) runs `lint:check`, `build`, `test:cov`, and the Postgres-backed e2e job on every push and pull request.
+The end-to-end tests start from an empty schema on every run. They cover each endpoint, each refusal, requests that
+race each other, uploads, and the API with Redis up and down.
 
-## Docker
-
-A multi-stage [Dockerfile](deploy/docker/Dockerfile) builds a slim, non-root production image with a `/healthz` healthcheck:
+## Deployment
 
 ```bash
-docker build -f deploy/docker/Dockerfile -t nestjs-starter .
-docker run -p 3000:3000 --env-file env/.env.production nestjs-starter
+docker build -t my-api .
+docker run -p 3000:3000 --env-file env/.env.production my-api
 ```
 
-The container applies pending migrations when it starts.
+The image runs as a non-root user, applies pending migrations on boot, and reports its health on `/healthz`.
+With `STORAGE_DRIVER=local`, mount a volume at `/app/uploads`. Logs are JSON, one object per line.
 
-## Make it yours
+Point the liveness probe at `/healthz` and the readiness probe at `/healthz/ready`.
 
-1. Search for `TODO(per-project)` — the Postgres schema, JWT issuer/audience, and Redis key prefix in `env/`, the OTP sender binding, and the project header in `CLAUDE.md`.
-2. Set `name`, `version`, and `description` in `package.json`; the landing page and `GET /api/info` display them.
-3. Replace the sample modules in `src/modules/` with your own domain; keep `infrastructure/` and `core/` as the foundation.
-4. The samples target Syria: OTP phone numbers are validated by `@SyriaPhone`, and the seeders load Syrian governorates and areas. Swap both for your market.
-5. OTP codes go through a mock that only writes them to the log. Bind a real sender, such as the official WhatsApp Cloud API, before going live — see [`infrastructure/whatsapp-client/`](src/infrastructure/whatsapp-client/README.md).
-6. Before deploying, create `env/.env.production` from the example and replace every `CHANGE_ME_*` value.
+## Working with Claude Code
+
+[CLAUDE.md](CLAUDE.md) is the map of the project. The rules in [`.claude/rules/`](.claude/rules) load by
+themselves next to the files they are about, and the skills cover the recurring work:
+
+| Skill | Does |
+| --- | --- |
+| `/start-project` | turns this starter into your project |
+| `/init-feature-module` | builds a module, from the table to the tests |
+| `/add-endpoint`, `/add-entity`, `/add-i18n-keys` | extend a module |
+| `/generate-postman-collection` | documents its endpoints |
+| `/circular-deps` | untangles modules that import each other |
+| `/review` | checks the changes against the rules |
+| `/upgrade-deps` | upgrades the packages step by step |
+
+## Start your project
+
+With Claude Code, run `/start-project my-api`. By hand:
+
+1. Search for `TODO(per-project)` and `nestjs-starter`: names, database schema, token issuer, phone country.
+2. Remove the sample modules you do not need, then delete `src/database/migrations/*` and run
+   `npm run migration:generate -- Init`.
+3. Connect a real sender for the sign-in codes:
+   [otp-sender](src/infrastructure/otp-sender/README.md). Until then, production refuses to send them.
 
 ## Scripts
 
-| Script                               | What it does                                                                                       |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| `npm run start:dev`                  | Watch mode, `NODE_ENV=development`                                                                 |
-| `npm run start:debug`                | Watch mode with the Node inspector attached                                                        |
-| `npm run start:prod`                 | Production runtime against `dist/`                                                                 |
-| `npm run build`                      | Nest CLI build + path-alias rewrite                                                                |
-| `npm run lint` / `lint:check`        | ESLint with / without auto-fix                                                                     |
-| `npm run format` / `format:check`    | Prettier write / check                                                                             |
-| `npm test` / `test:cov` / `test:e2e` | Unit tests / with coverage gates / end-to-end                                                      |
-| `npm run migration:<command>`        | `create`, `generate`, `run`, `revert`, `show` — see [Database & Migrations](#database--migrations) |
-| `npm run i18n:sync`                  | Validate translations + regenerate key types                                                       |
-| `npm run seed:dev` / `seed:prod`     | Run the seed pipeline                                                                              |
+| Script | Does |
+| --- | --- |
+| `npm run start:dev` / `start:debug` | watch mode, with or without the debugger |
+| `npm run build` / `start` | compile / run the compiled app in production mode |
+| `npm run check` | everything CI checks without a database |
+| `npm run format` / `lint:fix` | fix formatting / lint |
+| `npm run test` / `test:watch` / `test:cov` / `test:e2e` / `test:tools` | the tests |
+| `npm run migration:generate -- <Name>` | write a migration from the changed entities |
+| `npm run migration:create -- src/database/migrations/<Name>` | write an empty migration |
+| `npm run migration:run` / `revert` / `show` / `check` | apply / undo the last / list / compare |
+| `npm run seed:dev` / `seed:prod` / `db:reset` | see [Database](#database) |
+| `npm run i18n:sync` / `postman:sync` | regenerate the translation keys / the Postman collection |
 
 ## License
 
-UNLICENSED — see [package.json](package.json). Authored by Ayman Al-Khatib.
+UNLICENSED: see [package.json](package.json). By Ayman Al-Khatib.
