@@ -1,85 +1,63 @@
 ---
 name: init-feature-module
-description: Scaffold a feature module under src/modules/<plural>/ — entity, repository, service, audience-scoped controllers, DTOs, i18n stub, AppModule wiring. Triggers: "create a new module", "scaffold feature X", "/init-feature-module", new domain entity with API surface.
-user-invocable: true
-argument-hint: <FeatureName> [--entity <EntityName>] [--audiences admin,user,public] [--no-controller]
-allowed-tools: Read, Grep, Glob, Write, Edit, Bash
+description: Builds a complete feature module in this NestJS starter - entity, migration, repository, service, controllers per audience, DTOs, translations, Postman collection and tests. Use when asked for a new module, resource or business area such as orders, invoices or bookings.
+argument-hint: "<name> [fields and rules in plain words]"
 ---
 
-# Init Feature Module
+# New module: $ARGUMENTS
 
-Output must match existing modules (`cities`, `areas`, `users`) in shape and naming. Naming details: @../naming-conventions/SKILL.md.
+## 1. Settle the shape
 
-## Arguments
-- `<FeatureName>` — kebab-case **singular** (`refresh-token`). Pluralised for folder/module class (`refresh-tokens/`, `RefreshTokensModule`); singular for entity/service/controller files.
-- `--entity <EntityName>` — primary entity class. Default: `<Feature>Entity`.
-- `--audiences <list>` — comma-separated subset of `admin,user,public`. Default: `admin`; ask once if ambiguous.
-- `--no-controller` — skip controller generation (internal-only module).
+Work out the list below from the request. Ask once, in one message, only for what changes the
+result and cannot be inferred. State the rest as assumptions.
 
-## Phase 1 — Validate and plan
-1. `Glob src/modules/<plural>/` — if exists, stop and tell the user.
-2. Skim 1–2 sibling modules (`cities`, `areas`): their `*.module.ts`, an entity, a repository, one controller — to mirror current style (decorator order, `version: '1'`, `@HttpCode`, response DTO mapping).
-3. Confirm planned file set in one line; ask only if audience scope is ambiguous.
+- Name: singular entity (`Order`), plural folder and table (`orders`).
+- Fields: type, required or not, unique, enum values. Relations: which module, and what happens to
+  this record when the parent is deleted (`RESTRICT` by default).
+- Who does what: admin, user (own records only?), public.
+- Rules: what is refused, and with which reason. Each one becomes an error code.
+- Steps, when a record has a status: which change is allowed from where, and by whom.
 
-## Phase 2 — Generate files
+If `src/modules/<plural>/` exists, stop: use `/add-endpoint` or `/add-entity`.
 
-```
-src/modules/<plural>/
-├── <plural>.module.ts           # class: <Plural>Module
-├── controllers/                 # one per audience
-│   ├── admin-<feature>.controller.ts
-│   ├── user-<feature>.controller.ts
-│   └── <feature>.controller.ts   # public, audience-agnostic
-├── dto/
-│   ├── create-<feature>.dto.ts
-│   ├── update-<feature>.dto.ts
-│   ├── list-<plural>-query.dto.ts
-│   └── <feature>-response.dto.ts
-├── entities/<feature>.entity.ts # class: <Feature>Entity
-├── enums/<feature>-status.enum.ts (only if needed)
-├── repositories/<feature>.repository.ts
-└── services/<feature>.service.ts
-```
+## 2. Read the reference
 
-File-shape rules per file kind: @file-shapes.md.
+Read every file of `src/modules/areas/` (a foreign key, filters, a page, admin CRUD), or of the
+closest module if the project removed it. For accounts, read `src/modules/users/` too. Mirror their
+structure, not their domain.
 
-## Phase 3 — i18n stub
-Create `src/infrastructure/i18n/translations/{ar,en}/<feature>.json` (use `city.json` as reference):
+The patterns no sample shows are in the rules: own records in `architecture.md`, child records and
+changes of status in `database.md`, lists of objects in `api.md`.
 
-```json
-{ "errors": { "not_found": "{Feature} not found." } }
-```
+## 3. Build, inside out
 
-## Phase 4 — Wire AppModule
-Edit `src/app.module.ts`:
-- Add `import { <Plural>Module } from 'modules/<plural>/<plural>.module';` (alphabetical).
-- Add `<Plural>Module` to `imports:` under "Feature modules" (alphabetical).
-- Don't touch global pipes/filters/interceptors.
+1. `entities/<name>.entity.ts`, and `enums/` when a field needs one.
+2. `repositories/<name>.repository.ts`: only the queries this module uses.
+3. `src/infrastructure/i18n/translations/{ar,en}/<name>.json` with one `errors.<reason>` per rule,
+   and labels for the new fields in `field.json`. Run `npm run i18n:sync`.
+4. `dto/`: `create-`, `update-`, `list-...-query`, `...-response`, `<verb>-<name>` for the input of an
+   action.
+5. `services/<name>.service.ts`: the rules, each throwing its `AppException`.
+6. `controllers/`: one per audience.
+7. `<plural>.module.ts`, then one line in the feature list of `src/app.module.ts`, in alphabetical
+   order.
+8. `npm run migration:generate -- Create<Plural>`, then read the SQL it wrote.
+9. A seeder, only when the project cannot run without the data or the user wants samples.
 
-## Phase 5 — Verify
-1. `npm run i18n:sync`
-2. `npm run lint`
-3. `npm run build`
+## 4. Prove it
 
-Fix root causes — never skip hooks or weaken types.
+- `services/<name>.service.spec.ts`: every rule, by its code.
+- `test/<plural>.e2e-spec.ts`: the life of a record, each refusal, another role, for owned records
+  another user, and for a step that happens once, parallel requests (`meetAt`).
+- The Postman collection: follow `/generate-postman-collection <plural>`.
 
-## Phase 6 — Confirm
+## 5. Done
 
 ```
-✓ Module created: src/modules/<plural>/ (entity, repository, service, <N> controllers, <M> DTOs, i18n stub)
-✓ Wired into AppModule
-✓ i18n / lint / build green
-
-Next:
-- Add columns to <Feature>Entity, then `npm run migration:generate -- src/database/migrations/Create<Feature>`
-- Add endpoints via /add-endpoint
-- Add real i18n keys via /add-i18n-keys
+npm run check
+npm run migration:check
+npm run test:e2e
 ```
 
-## Anti-patterns
-- Nesting under `api/application/domain/infrastructure` inside the module.
-- Placing admin-facing endpoints under `modules/admin/` — they belong here.
-- `Logger` field, `console.log`, fire-and-forget try/catch.
-- Importing another module's repository directly.
-- Hand-editing `translation-keys.ts`.
-- `synchronize: true` or skipping migrations.
+Report the endpoints with their audience, the error codes, the migration, and every assumption
+still open.

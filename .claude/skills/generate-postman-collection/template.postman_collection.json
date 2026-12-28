@@ -1,0 +1,121 @@
+{
+  "info": {
+    "_postman_id": "REPLACE_WITH_A_NEW_V4_UUID",
+    "name": "Orders",
+    "description": "What the module does, in one sentence.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "User",
+      "description": "The orders of the signed-in user.",
+      "item": [
+        {
+          "name": "Create",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{user_access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cityId\": 1,\n  \"items\": [\n    {\n      \"productName\": \"Olive oil\",\n      \"quantity\": 2\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/user/orders",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "user", "orders"]
+            },
+            "description": "### Auth\nBearer `{{user_access_token}}`: User role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| cityId | integer | YES | Id of the city |\n| items | array | YES | 1 to 50 items: `productName`, `quantity` |\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 404 | `CITY_NOT_FOUND` | No city has this id |"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin",
+      "description": "Every order.",
+      "item": [
+        {
+          "name": "Find All",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/admin/orders?page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "admin", "orders"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                },
+                {
+                  "key": "status",
+                  "value": "pending",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| page | query | Optional | From 1 |\n| limit | query | Optional | 1 to 50 |\n| status | query | Optional | `pending`, `confirmed` |\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |"
+          }
+        },
+        {
+          "name": "Confirm",
+          "request": {
+            "method": "PATCH",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/admin/orders/:orderId/confirm",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "admin", "orders", ":orderId", "confirm"],
+              "variable": [
+                {
+                  "key": "orderId",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| orderId | path | YES | Id of the order |\n\n### Notes\nOnly a pending order can be confirmed.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 404 | `ORDER_NOT_FOUND` | No order has this id |\n| 409 | `ORDER_NOT_PENDING` | The order is past this step |"
+          }
+        }
+      ]
+    }
+  ]
+}

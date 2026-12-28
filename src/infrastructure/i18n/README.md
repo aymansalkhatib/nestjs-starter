@@ -1,90 +1,20 @@
-# i18n
+# Translations
 
-Localized error/success/validation strings, with a generated key union
-so missing translations fail the TypeScript build, not production.
-
-## Layers
-
-```
-translations/{ar,en}/<namespace>.json    ← source of truth
-              │
-              ▼  npm run i18n:sync
-translation-keys.ts                       ← generated TranslationKey union
-              │
-              ▼
-Translator (DI)                           ← reads I18nContext, picks language
-        ▲
-        │
-nestjs-i18n                               ← QueryResolver | AcceptLanguage | x-lang
-```
-
-- **`app-i18n.module.ts`** — `@Global()`. Registers `Translator` and
-  wires the three resolvers (in order):
-  1. `?lang=ar|en`
-  2. `Accept-Language` header
-  3. `x-lang` header
-- **`i18n.service.ts`** — the `Translator` class. The only thing
-  feature code injects.
-- **`translation-keys.ts`** — **auto-generated**. Never edit by hand.
-- **`translations/{ar,en}/<namespace>.json`** — mirrored AR + EN files.
-  One namespace per feature plus `common`, `auth`, `notification`, etc.
-
-## Configuration
-
-No env vars. Default language is `'en'` (see `i18n.constants.ts`).
-
-## Translator API
+[nestjs-i18n](https://nestjs-i18n.com) behind a typed `Translator`. Conventions for keys and texts are in
+[`.claude/rules/i18n.md`](../../../.claude/rules/i18n.md).
 
 ```ts
-constructor(private readonly translator: Translator) {}
-
-// Plain key
-this.translator.tr('city.errors.not_found');
-
-// With placeholders — the second arg is type-checked against the key
-this.translator.tr('otp.errors.resend_cooldown', { seconds: 30 });
-
-// In code without DI (Transform callbacks, decorators)
-Translator.trStatic('common.errors.unauthorized');
-
-// Validation messages for class-validator
-@MinLength(3, { message: Translator.trValMsg('common.validation.min_length') })
-firstName: string;
+throw AppException.notFound('city.errors.not_found');            // errors: the filter translates them
+this.translator.tr('otp.messages.code_sent');                    // other texts
+@MinLength(3, { message: Translator.trValMsg('common.validation.string.too_short') })
 ```
 
-`trValMsg` injects `{property}`, `{min}`, and `{max}` automatically from
-the class-validator arguments and resolves `{property}` via the `keys.*`
-namespace so DTO field labels stay localized.
+The compiler knows every key and its placeholders from `translation-keys.ts`, which `npm run i18n:sync` generates.
 
-## Adding keys
+The language comes from `X-Lang`, then `Accept-Language`, then English. It is known before the body is
+parsed, so even a malformed request gets its error in the right language. Outside a request (seeders, scheduled jobs)
+texts are in English.
 
-Use the [`/add-i18n-keys`](../../../.claude/skills/add-i18n-keys/SKILL.md)
-skill, or by hand:
+## Adding a language
 
-1. Edit **both** `translations/ar/<feature>.json` and
-   `translations/en/<feature>.json`. Keys, placeholders, and structure
-   must mirror exactly.
-2. Run:
-
-   ```bash
-   npm run i18n:sync
-   ```
-
-3. Build: the new `'<feature>.<path>'` literal will now type-check in
-   `Translator.tr(...)` calls.
-
-If parity is broken (orphan key, mismatched `{placeholder}`, JSON parse
-error), the script fails with a per-language report and a non-zero exit.
-
-## Why `translation-keys.ts` is generated
-
-Hand-written union types drift. The generator scans every JSON file and
-produces:
-
-- `TranslationKey` — exhaustive string-literal union of every dotted key.
-- `TranslationInterpolations` — per-key required placeholder map (so
-  `tr('otp.errors.resend_cooldown')` without `{seconds}` is a type
-  error).
-
-Editing the file by hand is overwritten on every `i18n:sync`. See
-[`../../scripts/`](../../scripts/README.md) for the generator internals.
+Copy `translations/en/` to `translations/<code>/`, translate the files, and run `npm run i18n:sync`.

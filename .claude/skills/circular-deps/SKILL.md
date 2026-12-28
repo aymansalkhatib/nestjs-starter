@@ -1,50 +1,36 @@
 ---
 name: circular-deps
-description: Diagnose and break a circular dependency between NestJS modules or providers — without reaching for forwardRef. Triggers: Nest "circular dependency" / "can't resolve dependencies" startup error, "ModuleA imports ModuleB and back", a new cross-module service injection, "how do I avoid a cycle", "/circular-deps".
-user-invocable: true
-argument-hint: "[<ModuleA> <ModuleB>] | [check]"
-allowed-tools: Read, Grep, Glob, Bash
+description: Breaks a circular dependency between NestJS modules or providers by moving the edge that points the wrong way, without forwardRef. Use on the startup errors "circular dependency" or "can't resolve dependencies", or before one module imports another that already imports it.
+argument-hint: "[ModuleA ModuleB]"
 ---
 
-# Break a Circular Dependency
+# Circular dependency: $ARGUMENTS
 
-The module graph is a **DAG**: `feature → shared/lookup`, never back (CLAUDE.md "Dependency direction"). A cycle means an edge points the wrong way — re-cut the layering, don't freeze it with `forwardRef`.
+A cycle means that one import points the wrong way. Find it and move it. `forwardRef` hides the
+problem and leaves the initialization order to luck.
 
-One-way edges today: `areas→cities`, `users→{cities,otps,refresh-tokens}`, `admins→refresh-tokens`.
+## 1. Find the edge
 
-## Modes
-- `<ModuleA> <ModuleB>` — break the named cycle.
-- `check` — scan for existing escapes and back-edges: `Grep "forwardRef"`, then map module `imports:` to spot a backward edge before it ships.
+- The graph today is in `.claude/rules/architecture.md`. List the `imports` of both modules:
+  `grep -A8 "imports:" src/modules/*/*.module.ts`.
+- Nest reports it at startup, not in the build. The `?` in the message marks the provider.
+- The wrong edge is the one from the general module to the specific one: a lookup (`cities`)
+  importing a feature that uses it (`users`).
 
-## 1. Recognize
-NestJS fails at **startup** (not compile time) with one of:
-- **Module-level:** `A circular dependency between modules ... ModuleA -> ModuleB -> ModuleA`.
-- **Provider-level:** `Nest can't resolve dependencies of the X (?). ...` — the `?` marks the cyclic provider.
+## 2. Move it, first option that fits
 
-An existing `forwardRef` is a smell, not a fix — treat it as a cycle still waiting to be re-cut.
+1. **The method is in the wrong service.** Move it to the side that already depends on the other:
+   "users of a city" belongs to `UserService`.
+2. **Both need a third thing.** Extract it into a module of its own that imports neither.
+3. **The general module must call the specific one.** Turn the call around with a registry: the
+   general side defines the interface, the specific side registers itself in `onModuleInit`.
+   `AuthPrincipalService` does this for the accounts of each role.
+4. **Neither owns the process.** Put it in a new module that imports both.
 
-## 2. Find the edge
-Map the imports of both modules (`Grep "imports:" src/modules/<m>/<m>.module.ts`). The offender is the **backward** edge — a shared/lookup module importing a feature that consumes it. Remove that edge; never reinforce it.
+Importing the other module's repository or entity manager is not a way out: it trades the cycle for a
+broken boundary.
 
-## 3. Fix ladder — first that applies; `forwardRef` is last
-1. **Re-check direction.** A method likely sits on the wrong service. Relocate it to the side that already owns the dependency — let the user side read cities; never make `CityService` call `UserService`.
-2. **Extract a leaf.** Move the shared piece *down* into a module both depend on — a lookup module, or `core/`/`domain/` (which import no feature). Both sides then point downward and the cycle dissolves.
-3. **Invert via a seam.** Let the downstream module reach a caller without importing it:
-   - **Registry** — this repo's own pattern: `UserResolverRegistry` lets `JwtAuthGuard` resolve any role without importing role modules; each role module self-registers in `onModuleInit`. Mirror it whenever core/a guard needs a feature. See `core/auth/user-resolver.registry.ts`.
-   - **Events** — emit a domain event and subscribe on the other side; no import edge either way.
-4. **Facade.** A higher module imports both leaves and orchestrates them, so neither leaf imports the other.
-5. **`forwardRef` — last resort.** Only for genuinely mutually-recursive providers when 1–4 don't apply. Required on **both** sides:
-   ```ts
-   imports: [forwardRef(() => OtherModule)]                                           // module
-   constructor(@Inject(forwardRef(() => OtherService)) private readonly other: OtherService) {} // provider
-   ```
-   Pair it with a one-line WHY comment naming the rejected alternative (comments rule). An unexplained `forwardRef` fails review.
+## 3. Prove it
 
-## 4. Verify
-`npm run build`, then boot once (`npm run start:dev`) — a surviving cycle throws at bootstrap, so compile-green is not enough.
-
-## Anti-patterns
-- `forwardRef` as the first move — freezes the layering bug instead of fixing it.
-- Escaping the cycle by importing the other module's **repository** — trades a cycle for a boundary violation.
-- A "shared" module that imports features — it must stay a leaf.
-- Two services mutating each other's state across the boundary — give the shared state its own owner.
+`npm run check`, then `npm run test:e2e -- api-contract`: it boots the whole app, where a remaining cycle
+fails. Update the graph in `.claude/rules/architecture.md` if it changed.
