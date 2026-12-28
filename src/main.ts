@@ -1,55 +1,28 @@
-// Force the entire process to run in UTC. Must run before any other module
-// is imported so that no captured TZ leaks in. Affects Date.toString(),
-// getHours(), Intl, etc. — getTime()/toISOString() are always UTC anyway.
+// Before any import, so nothing captures the time zone of the host.
 process.env.TZ = 'UTC';
 
-import { INestApplication, LogLevel } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
-import {
-  configureBodyLimits,
-  configureRouting,
-  configureSecurity,
-  configureTrustProxy,
-  enableClassValidatorDI,
-} from 'bootstrap';
-import { EnvironmentConfig } from 'infrastructure/config';
+
+import { loadEnvironment } from 'infrastructure/config';
+
 import { AppModule } from './app.module';
-
-const DEFAULT_PORT = 3000;
-const LOG_LEVELS: LogLevel[] = ['error', 'debug', 'log', 'verbose', 'fatal', 'warn'];
-
-function resolvePort(app: INestApplication): number {
-  // Honor a platform-injected PORT (Render / Railway / Heroku / Cloud Run)
-  // first, then the validated APP_PORT, then the default. Without this, a
-  // platform that assigns a dynamic PORT would be ignored and health checks
-  // against that port would fail.
-  const platformPort = Number(process.env.PORT);
-  if (Number.isInteger(platformPort) && platformPort > 0) {
-    return platformPort;
-  }
-  return app.get(ConfigService).get<number>('APP_PORT', DEFAULT_PORT);
-}
+import { configureApp } from './bootstrap/configure-app';
+import { createLogger } from './bootstrap/create-logger';
 
 async function bootstrap(): Promise<void> {
+  // Before Nest starts: a bad environment stops here, and every log line has the right format.
+  const { NODE_ENV, PORT, APP_PORT } = loadEnvironment();
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    bufferLogs: true,
-    logger: LOG_LEVELS,
+    bodyParser: false,
+    logger: createLogger(NODE_ENV),
   });
+  await configureApp(app);
 
-  const config = app.get(ConfigService<EnvironmentConfig>);
-
-  enableClassValidatorDI(app);
-  configureTrustProxy(app, config);
-  configureBodyLimits(app, config);
-  configureSecurity(app, config);
-  configureRouting(app);
-  app.enableShutdownHooks();
-
-  const port = resolvePort(app);
+  const port = PORT ?? APP_PORT;
   await app.listen(port);
-  console.log(`Application is running on: http://localhost:${port}`);
+  new Logger('Bootstrap').log(`Listening on port ${port}`);
 }
 
-bootstrap();
+void bootstrap();

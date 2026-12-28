@@ -1,51 +1,45 @@
-import { BaseAccountEntity } from 'domain/entities/base-account.entity';
-import { Gender } from 'domain/enums/gender.enum';
-import { Role } from 'domain/enums/role.enum';
-import { CityEntity } from 'modules/cities/entities/city.entity';
 import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 
-@Entity({ name: 'users' })
+import { BaseAccountEntity } from 'domain/entities/base-account.entity';
+import { CityEntity } from 'modules/cities/entities/city.entity';
+
+import { Gender } from '../enums/gender.enum';
+
+@Entity('users')
+// Trigram index behind the admin search, written by hand in the Init migration.
+@Index('idx_users_search_trgm', { synchronize: false })
 export class UserEntity extends BaseAccountEntity {
-  @Index({ unique: true })
-  @Column({ type: 'varchar', length: 32 })
+  @Column({ type: 'varchar', length: 32, unique: true })
   phone: string;
 
-  @Column({ type: 'varchar', length: 100, nullable: true, name: 'first_name' })
+  @Column({ type: 'varchar', length: 100, nullable: true })
   firstName: string | null;
 
-  @Column({ type: 'varchar', length: 100, nullable: true, name: 'last_name' })
+  @Column({ type: 'varchar', length: 100, nullable: true })
   lastName: string | null;
 
-  @Column({
-    type: 'enum',
-    enum: Gender,
-    enumName: 'gender_enum',
-    nullable: true,
-  })
+  @Column({ type: 'enum', enum: Gender, enumName: 'gender_enum', nullable: true })
   gender: Gender | null;
 
-  @Column({ type: 'date', nullable: true, name: 'birth_date' })
-  birthDate: Date | null;
+  /** Calendar date, `YYYY-MM-DD`: a birthday has no time zone. */
+  @Column({ type: 'date', nullable: true })
+  birthDate: string | null;
 
   @Index()
-  @Column({ type: 'int', nullable: true, name: 'city_id' })
+  @Column({ type: 'int', nullable: true })
   cityId: number | null;
 
   @ManyToOne(() => CityEntity, { onDelete: 'RESTRICT', nullable: true })
-  @JoinColumn({ name: 'city_id' })
-  city: CityEntity | null;
+  @JoinColumn()
+  city?: CityEntity | null;
 
   @Column({ type: 'varchar', length: 512, nullable: true })
   address: string | null;
 
-  @Column({ type: 'varchar', length: 512, nullable: true, name: 'photo_key' })
+  @Column({ type: 'varchar', length: 512, nullable: true })
   photoKey: string | null;
 
   @Index()
-  @Column({ type: 'boolean', default: false, name: 'is_profile_completed' })
+  @Column({ type: 'boolean', default: false })
   isProfileCompleted: boolean;
-
-  override get role(): Role {
-    return Role.USER;
-  }
 }

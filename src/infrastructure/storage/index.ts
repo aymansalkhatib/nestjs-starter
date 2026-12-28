@@ -1,9 +1,4 @@
-export * from './config';
-export * from './core';
-export * from './http';
-export * from './processing';
-export * from './providers';
-export * from './service';
+export { LOCAL_STORAGE_ROUTE } from './local-storage.provider';
 export * from './storage.module';
-export * from './utils';
-export * from './validation';
+export * from './storage.service';
+export * from './storage.types';

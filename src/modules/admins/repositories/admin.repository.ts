@@ -1,13 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DeepPartial, Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
+
+import { updateById } from 'infrastructure/database';
+
 import { AdminEntity } from '../entities/admin.entity';
 
-/**
- * Internal data-access layer for admins. Stays scoped to AdminsModule —
- * no other module imports this class. Anything other modules need from
- * the admin domain is exposed via AdminService.
- */
 @Injectable()
 export class AdminRepository {
   constructor(
@@ -16,35 +14,26 @@ export class AdminRepository {
   ) {}
 
   findById(id: number): Promise<AdminEntity | null> {
-    return this.repo.findOne({ where: { id } });
+    return this.repo.findOneBy({ id });
   }
 
-  /** Includes the (normally `select:false`) password hash — for login only. */
-  findByUsername(username: string): Promise<AdminEntity | null> {
+  /** Reads the password hash too, which every other query leaves out. */
+  findWithPassword(
+    where: Pick<AdminEntity, 'id'> | Pick<AdminEntity, 'username'>,
+  ): Promise<AdminEntity | null> {
     return this.repo
       .createQueryBuilder('admin')
-      .addSelect('admin.password')
-      .where('admin.username = :username', { username })
+      .addSelect('admin.passwordHash')
+      .where(where)
       .getOne();
   }
 
-  /** Includes the password hash — for self-service credential changes only. */
-  findByIdWithPassword(id: number): Promise<AdminEntity | null> {
-    return this.repo
-      .createQueryBuilder('admin')
-      .addSelect('admin.password')
-      .where('admin.id = :id', { id })
-      .getOne();
+  /** `ignoredId` is the admin being renamed, who may keep the username. */
+  existsByUsername(username: string, ignoredId: number): Promise<boolean> {
+    return this.repo.existsBy({ username, id: Not(ignoredId) });
   }
 
-  save(admin: AdminEntity): Promise<AdminEntity> {
-    return this.repo.save(admin);
+  update(id: number, changes: Partial<AdminEntity>): Promise<void> {
+    return updateById(this.repo, id, changes);
   }
-
-  mergeAndSave(entity: AdminEntity, changes: DeepPartial<AdminEntity>): Promise<AdminEntity> {
-    this.repo.merge(entity, changes);
-    return this.repo.save(entity);
-  }
-
-
 }

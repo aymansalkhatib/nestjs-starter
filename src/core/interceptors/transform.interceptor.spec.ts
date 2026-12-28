@@ -1,35 +1,39 @@
-import { CallHandler } from '@nestjs/common';
+import { StreamableFile } from '@nestjs/common';
 import { firstValueFrom, of } from 'rxjs';
+
 import { createExecutionContext } from 'test-utils/test-helpers';
+
 import { TransformInterceptor } from './transform.interceptor';
 
-function callHandler(value: unknown): CallHandler {
-  return { handle: () => of(value) };
-}
-
 describe('TransformInterceptor', () => {
-  const interceptor = new TransformInterceptor();
-  const ctx = createExecutionContext();
+  const respond = (value: unknown) =>
+    firstValueFrom(
+      new TransformInterceptor().intercept(createExecutionContext(), { handle: () => of(value) }),
+    );
 
-  it('wraps a plain payload in a { data } envelope', async () => {
-    const result = await firstValueFrom(interceptor.intercept(ctx, callHandler({ id: 1 })));
-    expect(result).toEqual({ data: { id: 1 } });
+  it.each([[{ id: 1 }], [[1, 2]], ['text'], [0], [false]])('wraps %p in data', async (value) => {
+    await expect(respond(value)).resolves.toEqual({ data: value });
   });
 
-  it('preserves an existing pagination block from a paginated result', async () => {
-    const paginated = { data: [1, 2], pagination: { total: 2 } };
-    const result = await firstValueFrom(interceptor.intercept(ctx, callHandler(paginated)));
-    expect(result).toEqual({ data: [1, 2], pagination: { total: 2 } });
+  it('answers with null data when a handler returns nothing', async () => {
+    await expect(respond(undefined)).resolves.toEqual({ data: null });
   });
 
-  it('emits { data: null } for a null response and omits the pagination key', async () => {
-    const result = await firstValueFrom(interceptor.intercept(ctx, callHandler(null)));
-    expect(result).toEqual({ data: null });
-    expect('pagination' in result).toBe(false);
+  it('leaves a page as it is', async () => {
+    const page = { data: [1], pagination: { total: 1 } };
+
+    await expect(respond(page)).resolves.toBe(page);
   });
 
-  it('treats a primitive value as the data payload', async () => {
-    const result = await firstValueFrom(interceptor.intercept(ctx, callHandler('ok')));
-    expect(result).toEqual({ data: 'ok' });
+  it('wraps a DTO that happens to have a data field', async () => {
+    await expect(respond({ data: 1, kind: 'x' })).resolves.toEqual({
+      data: { data: 1, kind: 'x' },
+    });
+  });
+
+  it('does not touch a file', async () => {
+    const file = new StreamableFile(Buffer.from('x'));
+
+    await expect(respond(file)).resolves.toBe(file);
   });
 });

@@ -1,6 +1,8 @@
 import 'reflect-metadata';
+
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
+
 import { IsTimeHHMMOrEndOfDay } from './is-time-hhmm-or-end-of-day.decorator';
 
 class Dto {

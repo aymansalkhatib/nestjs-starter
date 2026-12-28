@@ -1,0 +1,21 @@
+{
+  "address": "Address",
+  "birthDate": "Birth date",
+  "cityId": "City",
+  "code": "Verification code",
+  "currentPassword": "Current password",
+  "firstName": "First name",
+  "gender": "Gender",
+  "id": "ID",
+  "isProfileCompleted": "Profile status",
+  "lastName": "Last name",
+  "limit": "Page size",
+  "nameAr": "Arabic name",
+  "nameEn": "English name",
+  "page": "Page number",
+  "password": "Password",
+  "phone": "Phone number",
+  "refreshToken": "Refresh token",
+  "search": "Search text",
+  "username": "Username"
+}

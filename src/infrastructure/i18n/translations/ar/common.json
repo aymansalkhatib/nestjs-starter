@@ -1,63 +1,73 @@
 {
-    "validation": {
-        "storage_file": {
-            "not_found": "الملف المحدد غير موجود.",
-            "not_found_multiple": "واحد أو أكثر من الملفات المحددة غير موجود."
-        },
-        "id": {
-            "array": "{property} يجب أن يكون قائمة.",
-            "empty": "{property} لا يمكن أن يكون فارغاً.",
-            "integer": "{property} يجب أن يكون رقماً صحيحاً.",
-            "positive": "{property} يجب أن يكون رقماً موجباً."
-        },
-        "string": {
-            "invalid": "{property} يجب أن يكون نصاً.",
-            "empty": "{property} لا يمكن أن يكون فارغاً.",
-            "too_short": "{property} قصير جداً.",
-            "too_long": "{property} طويل جداً."
-        },
-        "boolean": {
-            "invalid": "{property} يجب أن يكون نعم أو لا.",
-            "required": "{property} مطلوب."
-        },
-        "phone": {
-            "invalid_syria": "{property} يجب أن يكون رقم هاتف سوري صحيح (MTN: 94، 95، 96 — Syriatel: 93، 98، 99)."
-        },
-        "greater_than": {
-            "invalid": "{property} يجب أن يكون أكبر من {related}."
-        },
-        "greater_than_or_equal": {
-            "invalid": "{property} يجب أن يكون أكبر من أو يساوي {related}."
-        },
-        "time": {
-            "invalid_format": "{property} يجب أن يكون وقتاً صحيحاً بصيغة HH:mm (00:00–23:59).",
-            "invalid_range": "{property} يجب أن يكون أكبر من {related}."
-        },
-        "enum": {
-            "invalid": "{property} يحتوي على قيمة غير صالحة."
-        },
-        "name": {
-            "invalid": "{property} يجب أن يحتوي على حروف عربية أو إنكليزية فقط مع مسافة واحدة بين الكلمات."
-        },
-        "date": {
-            "invalid": "{property} يجب أن يكون تاريخاً صحيحاً.",
-            "must_be_past": "{property} يجب أن يكون تاريخاً في الماضي.",
-            "must_be_utc_iso8601": "{property} يجب أن يكون نصاً بصيغة ISO-8601 UTC ينتهي بـ Z (مثل 2026-04-28T10:30:00.000Z)."
-        },
-        "number": {
-            "invalid": "{property} يجب أن يكون رقماً صحيحاً.",
-            "too_small": "{property} يجب أن يكون {min} على الأقل.",
-            "too_large": "{property} يجب أن لا يتجاوز {max}."
-        },
-        "timezone": {
-            "invalid": "{property} يجب أن يكون معرف منطقة زمنية IANA صحيحاً (مثل Asia/Damascus)."
-        },
-        "array": {
-            "invalid": "{property} يجب أن يكون قائمة.",
-            "too_large": "{property} يجب أن يحتوي على {max} عنصر كحد أقصى."
-        }
+  "validation": {
+    "required": "حقل {property} مطلوب.",
+    "unknown_field": "حقل {property} غير معروف.",
+    "array": {
+      "invalid": "حقل {property} يجب أن يكون قائمة.",
+      "too_large": "حقل {property} يجب ألا يزيد عدد عناصره على {max}.",
+      "too_small": "حقل {property} يجب ألا يقل عدد عناصره عن {min}."
     },
-    "errors": {
-        "too_many_requests": "عدد كبير جداً من الطلبات. الرجاء المحاولة لاحقاً."
+    "boolean": {
+      "invalid": "حقل {property} يجب أن يكون true أو false."
+    },
+    "date": {
+      "must_be_date_only": "حقل {property} يجب أن يكون تاريخاً بصيغة YYYY-MM-DD، مثل 1995-02-14.",
+      "must_be_future": "حقل {property} يجب أن يكون تاريخاً في المستقبل.",
+      "must_be_past": "حقل {property} يجب أن يكون تاريخاً في الماضي.",
+      "must_be_utc_iso8601": "حقل {property} يجب أن يكون تاريخاً ووقتاً بتوقيت UTC وينتهي بحرف Z، مثل 2026-04-28T10:30:00.000Z."
+    },
+    "enum": {
+      "invalid": "حقل {property} يحتوي على قيمة غير مسموحة."
+    },
+    "greater_than": {
+      "invalid": "حقل {property} يجب أن يكون أكبر من {related}."
+    },
+    "greater_than_or_equal": {
+      "invalid": "حقل {property} يجب أن يكون أكبر من أو يساوي {related}."
+    },
+    "id": {
+      "invalid": "حقل {property} يجب أن يكون رقماً صحيحاً موجباً."
+    },
+    "name": {
+      "invalid": "حقل {property} يقبل الأحرف فقط، مع مسافة أو شرطة أو فاصلة علوية واحدة بينها."
+    },
+    "number": {
+      "invalid": "حقل {property} يجب أن يكون عدداً صحيحاً.",
+      "too_large": "حقل {property} يجب ألا يزيد على {max}.",
+      "too_small": "حقل {property} يجب ألا يقل عن {min}."
+    },
+    "object": {
+      "invalid": "حقل {property} لا يطابق البنية المطلوبة."
+    },
+    "password": {
+      "too_long": "حقل {property} طويل جداً. الحد الأقصى 72 حرفاً لاتينياً أو نحو 36 حرفاً عربياً."
+    },
+    "phone": {
+      "invalid": "حقل {property} يجب أن يكون رقم جوال صحيحاً."
+    },
+    "string": {
+      "invalid": "حقل {property} يجب أن يكون نصاً.",
+      "too_long": "حقل {property} يجب ألا يزيد عدد أحرفه على {max}.",
+      "too_short": "حقل {property} يجب ألا يقل عدد أحرفه عن {min}."
+    },
+    "time": {
+      "invalid_format": "حقل {property} يجب أن يكون وقتاً بصيغة HH:mm، مثل 08:30."
+    },
+    "timezone": {
+      "invalid": "حقل {property} يجب أن يكون منطقة زمنية من قائمة IANA، مثل Asia/Damascus."
     }
+  },
+  "errors": {
+    "duplicate_record": "هذا السجل موجود مسبقاً.",
+    "forbidden": "لا تملك صلاحية القيام بهذا الإجراء.",
+    "internal_error": "حدث خطأ من جهتنا. الرجاء المحاولة لاحقاً.",
+    "invalid_data": "بعض البيانات المرسلة غير صحيحة.",
+    "invalid_request": "تعذرت قراءة الطلب.",
+    "payload_too_large": "حجم الطلب أكبر مما يقبله الخادم.",
+    "related_record": "لا يمكن إتمام العملية لأن هذا السجل مرتبط بسجلات أخرى.",
+    "route_not_found": "هذا العنوان غير موجود.",
+    "service_unavailable": "الخدمة غير متاحة حالياً. الرجاء المحاولة لاحقاً.",
+    "too_many_requests": "عدد كبير جداً من الطلبات. الرجاء المحاولة لاحقاً.",
+    "validation_failed": "بعض البيانات المرسلة غير صحيحة."
+  }
 }

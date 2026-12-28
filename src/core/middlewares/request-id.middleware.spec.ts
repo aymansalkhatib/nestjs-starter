@@ -1,41 +1,25 @@
-import { NextFunction, Request, Response } from 'express';
-import { RequestIdMiddleware } from './request-id.middleware';
+import type { Request, Response } from 'express';
 
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+import { createRequest } from 'test-utils/test-helpers';
 
-describe('RequestIdMiddleware', () => {
-  const middleware = new RequestIdMiddleware();
+import { requestId } from './request-id.middleware';
 
-  function run(headers: Record<string, unknown>) {
-    const req = { headers } as unknown as Request;
-    const setHeader = jest.fn();
-    const res = { setHeader } as unknown as Response;
-    const next = jest.fn() as unknown as NextFunction;
-    middleware.use(req, res, next);
-    return { req, setHeader, next };
-  }
+describe('requestId', () => {
+  const setHeader = jest.fn();
+  const run = (headers: Record<string, string> = {}) => {
+    const request = createRequest(headers) as unknown as Request;
+    requestId(request, { setHeader } as unknown as Response, jest.fn());
+    return request.requestId;
+  };
 
-  it('honors a valid inbound UUID v4 and echoes it on the response', () => {
-    const id = '3f8b1c2a-1234-4abc-89ef-0123456789ab';
-    const { req, setHeader } = run({ 'x-request-id': id });
-    expect(req.requestId).toBe(id);
+  it('keeps the id of the caller and sends it back', () => {
+    const id = '018f3c1e-7b1f-7c55-9f0e-0a1b2c3d4e5f';
+
+    expect(run({ 'x-request-id': id })).toBe(id);
     expect(setHeader).toHaveBeenCalledWith('x-request-id', id);
   });
 
-  it('replaces a non-UUID inbound id with a fresh server UUID (log injection guard)', () => {
-    const { req } = run({ 'x-request-id': 'evil\ninjected' });
-    expect(req.requestId).toMatch(UUID_V4);
-  });
-
-  it('generates a fresh UUID when no inbound id is present', () => {
-    const { req, next } = run({});
-    expect(req.requestId).toMatch(UUID_V4);
-    expect(next).toHaveBeenCalled();
-  });
-
-  it('uses the first value when the header arrives as an array', () => {
-    const id = '3f8b1c2a-1234-4abc-89ef-0123456789ab';
-    const { req } = run({ 'x-request-id': [id, 'second'] });
-    expect(req.requestId).toBe(id);
+  it.each([undefined, { 'x-request-id': 'forged\nlog line' }])('creates one for %p', (headers) => {
+    expect(run(headers)).toMatch(/^[0-9a-f-]{36}$/);
   });
 });

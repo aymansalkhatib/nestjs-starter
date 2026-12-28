@@ -1,0 +1,1121 @@
+{
+  "info": {
+    "_postman_id": "479df4eb-bac2-46af-a7e9-0513a5ea54ba",
+    "name": "nestjs-starter",
+    "description": "Production-ready NestJS base project: modular architecture with JWT sessions, roles, i18n, file storage, notifications, rate limiting and enforced conventions.\n\nSet `base_url` in an environment and sign in: the tokens are saved for you.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Admins",
+      "description": "Sign-in with a username and a password, and the profile of the signed-in admin.",
+      "item": [
+        {
+          "name": "Auth",
+          "description": "Public sign-in.",
+          "item": [
+            {
+              "name": "Login",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"Admin@12345\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/auth/admin/login",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "admin",
+                    "login"
+                  ]
+                },
+                "description": "### Auth\nNone: public.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| username | string | YES | Up to 64 characters |\n| password | string | YES | Up to 128 characters |\n\n### Notes\nSaves both tokens in the environment.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 401 | `ADMIN_INVALID_CREDENTIALS` | Wrong username or password |\n| 401 | `AUTH_ACCOUNT_DISABLED` | The account is not active |\n| 429 | `TOO_MANY_REQUESTS` | Rate limit reached |"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "const { data } = pm.response.json();",
+                      "const role = data?.role ?? data?.user?.role;",
+                      "if (role && data.accessToken) {",
+                      "  pm.environment.set(`${role}_access_token`, data.accessToken);",
+                      "  pm.environment.set(`${role}_refresh_token`, data.refreshToken);",
+                      "}"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Profile",
+          "description": "The signed-in admin.",
+          "item": [
+            {
+              "name": "Find Me",
+              "request": {
+                "method": "GET",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{admin_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/admin/me",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "me"
+                  ]
+                },
+                "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\nNone.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |"
+              }
+            },
+            {
+              "name": "Update Me",
+              "request": {
+                "method": "PATCH",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{admin_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Ayman\",\n  \"lastName\": \"Al-Khatib\",\n  \"phone\": \"+963944123456\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/admin/me",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "me"
+                  ]
+                },
+                "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| firstName | string | Optional | Letters, up to 100 |\n| lastName | string | Optional | Letters, up to 100 |\n| phone | string \\| null | Optional | Mobile number; `null` clears it |\n| username | string | Optional | 3 to 64 characters. Needs `currentPassword` |\n| password | string | Optional | 8 characters to 72 bytes. Needs `currentPassword` |\n| currentPassword | string | Conditional | To change the username or the password |\n\n### Notes\nNew credentials sign the admin out everywhere.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 400 | `ADMIN_CURRENT_PASSWORD_REQUIRED` | `currentPassword` is missing |\n| 403 | `ADMIN_CURRENT_PASSWORD_INCORRECT` | `currentPassword` is wrong |\n| 409 | `ADMIN_USERNAME_TAKEN` | Another admin has this username |\n| 429 | `TOO_MANY_REQUESTS` | Rate limit reached |"
+              }
+            },
+            {
+              "name": "Update Photo",
+              "request": {
+                "method": "POST",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{admin_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "photo",
+                      "type": "file",
+                      "src": [],
+                      "description": "png, jpg, jpeg or webp, up to 10MB"
+                    }
+                  ]
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/admin/me/photo",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "me",
+                    "photo"
+                  ]
+                },
+                "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| photo | file | YES | png, jpg, jpeg or webp, up to 10MB |\n\n### Notes\nTurned upright, shrunk and saved as JPEG. The previous photo is deleted.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 413 | `PAYLOAD_TOO_LARGE` | Over 25MB: reading stopped |\n| 422 | `STORAGE_FILE_REQUIRED` | No file in the `photo` field |\n| 422 | `STORAGE_FILE_TYPE_NOT_ALLOWED` | Another extension |\n| 422 | `STORAGE_FILE_TOO_LARGE` | Over 10MB |\n| 422 | `STORAGE_FILE_CONTENT_MISMATCH` | The content is not what the extension says |\n| 429 | `TOO_MANY_REQUESTS` | Rate limit reached |"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Areas",
+      "description": "Lookup of areas: anyone reads it, admins manage it.",
+      "item": [
+        {
+          "name": "Admin",
+          "description": "Manages the areas.",
+          "item": [
+            {
+              "name": "Create",
+              "request": {
+                "method": "POST",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{admin_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"cityId\": 1,\n  \"nameEn\": \"Mezzeh\",\n  \"nameAr\": \"المزة\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/admin/areas",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "areas"
+                  ]
+                },
+                "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| cityId | number | YES | City it belongs to |\n| nameEn | string | YES | Up to 128 characters |\n| nameAr | string | YES | Up to 128 characters |\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 404 | `CITY_NOT_FOUND` | No city has this `cityId` |\n| 409 | `AREA_NAME_EN_TAKEN` | The English name is in use |\n| 409 | `AREA_NAME_AR_TAKEN` | The Arabic name is in use |"
+              }
+            },
+            {
+              "name": "Update",
+              "request": {
+                "method": "PATCH",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{admin_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"nameEn\": \"West Mezzeh\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/admin/areas/:areaId",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "areas",
+                    ":areaId"
+                  ],
+                  "variable": [
+                    {
+                      "key": "areaId",
+                      "value": "1"
+                    }
+                  ]
+                },
+                "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| areaId | path | YES | Id of the area |\n| cityId | number | Optional | City it belongs to |\n| nameEn | string | Optional | Up to 128 characters |\n| nameAr | string | Optional | Up to 128 characters |\n\n### Notes\nChanges only the fields sent.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 404 | `AREA_NOT_FOUND` | No area has this id |\n| 404 | `CITY_NOT_FOUND` | No city has this `cityId` |\n| 409 | `AREA_NAME_EN_TAKEN` | The English name is in use |\n| 409 | `AREA_NAME_AR_TAKEN` | The Arabic name is in use |"
+              }
+            },
+            {
+              "name": "Delete",
+              "request": {
+                "method": "DELETE",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{admin_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/admin/areas/:areaId",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "areas",
+                    ":areaId"
+                  ],
+                  "variable": [
+                    {
+                      "key": "areaId",
+                      "value": "1"
+                    }
+                  ]
+                },
+                "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| areaId | path | YES | Id of the area |\n\n### Notes\nAnswers 204 with no body.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 404 | `AREA_NOT_FOUND` | No area has this id |"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Public",
+          "description": "Reads the areas.",
+          "item": [
+            {
+              "name": "Find All",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/areas?page=1&limit=10",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "areas"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    },
+                    {
+                      "key": "cityId",
+                      "value": "1",
+                      "disabled": true
+                    },
+                    {
+                      "key": "search",
+                      "value": "mez",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "### Auth\nNone: public.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| page | query | Optional | Starts at 1 |\n| limit | query | Optional | 1 to 50, 10 by default |\n| cityId | query | Optional | Areas of one city |\n| search | query | Optional | Part of either name |\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |"
+              }
+            },
+            {
+              "name": "Find One",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/areas/:areaId",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "areas",
+                    ":areaId"
+                  ],
+                  "variable": [
+                    {
+                      "key": "areaId",
+                      "value": "1"
+                    }
+                  ]
+                },
+                "description": "### Auth\nNone: public.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| areaId | path | YES | Id of the area |\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 404 | `AREA_NOT_FOUND` | No area has this id |"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Cities",
+      "description": "Lookup of cities: anyone reads it, admins manage it.",
+      "item": [
+        {
+          "name": "Admin",
+          "description": "Manages the cities.",
+          "item": [
+            {
+              "name": "Create",
+              "request": {
+                "method": "POST",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{admin_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"nameEn\": \"Damascus\",\n  \"nameAr\": \"دمشق\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/admin/cities",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "cities"
+                  ]
+                },
+                "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| nameEn | string | YES | Up to 128 characters |\n| nameAr | string | YES | Up to 128 characters |\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 409 | `CITY_NAME_EN_TAKEN` | The English name is in use |\n| 409 | `CITY_NAME_AR_TAKEN` | The Arabic name is in use |"
+              }
+            },
+            {
+              "name": "Update",
+              "request": {
+                "method": "PATCH",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{admin_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"nameEn\": \"Old Damascus\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/admin/cities/:cityId",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "cities",
+                    ":cityId"
+                  ],
+                  "variable": [
+                    {
+                      "key": "cityId",
+                      "value": "1"
+                    }
+                  ]
+                },
+                "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| cityId | path | YES | Id of the city |\n| nameEn | string | Optional | Up to 128 characters |\n| nameAr | string | Optional | Up to 128 characters |\n\n### Notes\nChanges only the fields sent.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 404 | `CITY_NOT_FOUND` | No city has this id |\n| 409 | `CITY_NAME_EN_TAKEN` | The English name is in use |\n| 409 | `CITY_NAME_AR_TAKEN` | The Arabic name is in use |"
+              }
+            },
+            {
+              "name": "Delete",
+              "request": {
+                "method": "DELETE",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{admin_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/admin/cities/:cityId",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "cities",
+                    ":cityId"
+                  ],
+                  "variable": [
+                    {
+                      "key": "cityId",
+                      "value": "1"
+                    }
+                  ]
+                },
+                "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| cityId | path | YES | Id of the city |\n\n### Notes\nAnswers 204 with no body.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 404 | `CITY_NOT_FOUND` | No city has this id |\n| 409 | `CITY_CANNOT_DELETE_IN_USE` | Areas or users belong to it |"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Public",
+          "description": "Reads the cities.",
+          "item": [
+            {
+              "name": "Find All",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/cities",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "cities"
+                  ]
+                },
+                "description": "### Auth\nNone: public.\n\n### Input\nNone.\n\n### Notes\nThe whole list, on one page.\n\n### Errors\nNone of its own."
+              }
+            },
+            {
+              "name": "Find One",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/cities/:cityId",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "cities",
+                    ":cityId"
+                  ],
+                  "variable": [
+                    {
+                      "key": "cityId",
+                      "value": "1"
+                    }
+                  ]
+                },
+                "description": "### Auth\nNone: public.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| cityId | path | YES | Id of the city |\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 404 | `CITY_NOT_FOUND` | No city has this id |"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Sessions",
+      "description": "Renews and closes the session of an account of any role.",
+      "item": [
+        {
+          "name": "Auth",
+          "description": "The refresh token identifies the account, so both requests are public.",
+          "item": [
+            {
+              "name": "Refresh",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"refreshToken\": \"{{admin_refresh_token}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/auth/refresh",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "refresh"
+                  ]
+                },
+                "description": "### Auth\nNone: public.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| refreshToken | string | YES | The last one received |\n\n### Notes\nA refresh token works once: keep the one in the answer. Send one refresh at a time. A token that comes back later than 10 seconds after its exchange has been copied, so its session is closed. The other sessions of the account stay open.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 401 | `AUTH_INVALID_TOKEN` | Unknown, expired or already used |\n| 401 | `AUTH_ACCOUNT_DISABLED` | The account is not active |\n| 429 | `TOO_MANY_REQUESTS` | Rate limit reached |"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "const { data } = pm.response.json();",
+                      "const role = data?.role ?? data?.user?.role;",
+                      "if (role && data.accessToken) {",
+                      "  pm.environment.set(`${role}_access_token`, data.accessToken);",
+                      "  pm.environment.set(`${role}_refresh_token`, data.refreshToken);",
+                      "}"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Logout",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"refreshToken\": \"{{admin_refresh_token}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/auth/logout",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "logout"
+                  ]
+                },
+                "description": "### Auth\nNone: public.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| refreshToken | string | YES | Session to close |\n\n### Notes\nCloses this session only. Any refresh token of the session does, and an unknown one succeeds too.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 429 | `TOO_MANY_REQUESTS` | Rate limit reached |"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Users",
+      "description": "Sign-in with a code sent to the phone, the profile of the signed-in user, and user management for admins.",
+      "item": [
+        {
+          "name": "Auth",
+          "description": "Public sign-in. The first verified code creates the account.",
+          "item": [
+            {
+              "name": "Request OTP",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"phone\": \"+963944123456\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/auth/user/otp/request",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "user",
+                    "otp",
+                    "request"
+                  ]
+                },
+                "description": "### Auth\nNone: public.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| phone | string | YES | Mobile number, for example `0944123456` or `+963944123456` |\n\n### Notes\n`isSent` is false when the message could not be delivered. The code is valid all the same.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 429 | `OTP_RESEND_COOLDOWN` | The last code is still recent |\n| 429 | `OTP_ISSUE_RATE_EXCEEDED` | Too many codes for this phone |\n| 429 | `OTP_PHONE_LOCKED` | Too many wrong codes for this phone |\n| 429 | `TOO_MANY_REQUESTS` | Rate limit reached |"
+              }
+            },
+            {
+              "name": "Verify OTP",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"phone\": \"+963944123456\",\n  \"code\": \"000000\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/auth/user/otp/verify",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "user",
+                    "otp",
+                    "verify"
+                  ]
+                },
+                "description": "### Auth\nNone: public.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| phone | string | YES | Mobile number, for example `0944123456` or `+963944123456` |\n| code | string | YES | The code received |\n\n### Notes\nSaves both tokens in the environment. In development every code is `000000`.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 401 | `OTP_INVALID_CODE` | Wrong code |\n| 401 | `OTP_NO_ACTIVE_CODE` | Expired, used, or never sent |\n| 401 | `OTP_TOO_MANY_ATTEMPTS` | No guess left for this code |\n| 401 | `AUTH_ACCOUNT_DISABLED` | The account is not active |\n| 429 | `OTP_PHONE_LOCKED` | Too many wrong codes for this phone |\n| 429 | `TOO_MANY_REQUESTS` | Rate limit reached |"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "const { data } = pm.response.json();",
+                      "const role = data?.role ?? data?.user?.role;",
+                      "if (role && data.accessToken) {",
+                      "  pm.environment.set(`${role}_access_token`, data.accessToken);",
+                      "  pm.environment.set(`${role}_refresh_token`, data.refreshToken);",
+                      "}"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Profile",
+          "description": "The signed-in user.",
+          "item": [
+            {
+              "name": "Find Me",
+              "request": {
+                "method": "GET",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{user_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/user/me",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "user",
+                    "me"
+                  ]
+                },
+                "description": "### Auth\nBearer `{{user_access_token}}`: User role.\n\n### Input\nNone.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |"
+              }
+            },
+            {
+              "name": "Complete Profile",
+              "request": {
+                "method": "POST",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{user_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Ali\",\n  \"lastName\": \"Hassan\",\n  \"gender\": \"male\",\n  \"birthDate\": \"1995-02-14\",\n  \"cityId\": 1,\n  \"address\": \"Mazzeh\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/user/me/complete-profile",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "user",
+                    "me",
+                    "complete-profile"
+                  ]
+                },
+                "description": "### Auth\nBearer `{{user_access_token}}`: User role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| firstName | string | YES | Letters, up to 100 |\n| lastName | string | YES | Letters, up to 100 |\n| gender | enum | YES | `male` or `female` |\n| birthDate | date | YES | `YYYY-MM-DD`, in the past |\n| cityId | number | YES | Existing city |\n| address | string \\| null | Optional | Up to 512 characters |\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 404 | `CITY_NOT_FOUND` | No city has this `cityId` |\n| 409 | `USER_PROFILE_ALREADY_COMPLETED` | Done before: use Update Me |"
+              }
+            },
+            {
+              "name": "Update Me",
+              "request": {
+                "method": "PATCH",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{user_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"address\": \"Malki\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/user/me",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "user",
+                    "me"
+                  ]
+                },
+                "description": "### Auth\nBearer `{{user_access_token}}`: User role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| firstName | string | Optional | Letters, up to 100 |\n| lastName | string | Optional | Letters, up to 100 |\n| gender | enum | Optional | `male` or `female` |\n| birthDate | date | Optional | `YYYY-MM-DD`, in the past |\n| cityId | number | Optional | Existing city |\n| address | string \\| null | Optional | Up to 512 characters |\n\n### Notes\nChanges only the fields sent.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 404 | `CITY_NOT_FOUND` | No city has this `cityId` |"
+              }
+            },
+            {
+              "name": "Update Photo",
+              "request": {
+                "method": "POST",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{user_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "photo",
+                      "type": "file",
+                      "src": [],
+                      "description": "png, jpg, jpeg or webp, up to 10MB"
+                    }
+                  ]
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/user/me/photo",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "user",
+                    "me",
+                    "photo"
+                  ]
+                },
+                "description": "### Auth\nBearer `{{user_access_token}}`: User role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| photo | file | YES | png, jpg, jpeg or webp, up to 10MB |\n\n### Notes\nTurned upright, shrunk and saved as JPEG. The previous photo is deleted.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 413 | `PAYLOAD_TOO_LARGE` | Over 25MB: reading stopped |\n| 422 | `STORAGE_FILE_REQUIRED` | No file in the `photo` field |\n| 422 | `STORAGE_FILE_TYPE_NOT_ALLOWED` | Another extension |\n| 422 | `STORAGE_FILE_TOO_LARGE` | Over 10MB |\n| 422 | `STORAGE_FILE_CONTENT_MISMATCH` | The content is not what the extension says |\n| 429 | `TOO_MANY_REQUESTS` | Rate limit reached |"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin",
+          "description": "Manages the users.",
+          "item": [
+            {
+              "name": "Create",
+              "request": {
+                "method": "POST",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{admin_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"phone\": \"+963944123456\",\n  \"firstName\": \"Ali\",\n  \"lastName\": \"Hassan\",\n  \"gender\": \"male\",\n  \"birthDate\": \"1995-02-14\",\n  \"cityId\": 1,\n  \"address\": \"Mazzeh\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/api/v1/admin/users",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "users"
+                  ]
+                },
+                "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| phone | string | YES | Mobile number, for example `0944123456` or `+963944123456` |\n| firstName | string | YES | Letters, up to 100 |\n| lastName | string | YES | Letters, up to 100 |\n| gender | enum | YES | `male` or `female` |\n| birthDate | date | YES | `YYYY-MM-DD`, in the past |\n| cityId | number | YES | Existing city |\n| address | string \\| null | Optional | Up to 512 characters |\n\n### Notes\nThe profile is complete from the start.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 404 | `CITY_NOT_FOUND` | No city has this `cityId` |\n| 409 | `USER_PHONE_TAKEN` | Another user has this phone |"
+              }
+            },
+            {
+              "name": "Activate",
+              "request": {
+                "method": "PATCH",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{admin_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/admin/users/:userId/activate",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "users",
+                    ":userId",
+                    "activate"
+                  ],
+                  "variable": [
+                    {
+                      "key": "userId",
+                      "value": "1"
+                    }
+                  ]
+                },
+                "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| userId | path | YES | Id of the user |\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 404 | `USER_NOT_FOUND` | No user has this id |"
+              }
+            },
+            {
+              "name": "Deactivate",
+              "request": {
+                "method": "PATCH",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{admin_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/admin/users/:userId/deactivate",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "users",
+                    ":userId",
+                    "deactivate"
+                  ],
+                  "variable": [
+                    {
+                      "key": "userId",
+                      "value": "1"
+                    }
+                  ]
+                },
+                "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| userId | path | YES | Id of the user |\n\n### Notes\nSigns the user out everywhere at once.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 404 | `USER_NOT_FOUND` | No user has this id |"
+              }
+            },
+            {
+              "name": "Find All",
+              "request": {
+                "method": "GET",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{admin_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/admin/users?page=1&limit=10",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "users"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    },
+                    {
+                      "key": "search",
+                      "value": "ali",
+                      "disabled": true
+                    },
+                    {
+                      "key": "isActive",
+                      "value": "true",
+                      "disabled": true
+                    },
+                    {
+                      "key": "isProfileCompleted",
+                      "value": "true",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| page | query | Optional | Starts at 1 |\n| limit | query | Optional | 1 to 50, 10 by default |\n| search | query | Optional | Part of the name or the phone |\n| isActive | query | Optional | `true` or `false` |\n| isProfileCompleted | query | Optional | `true` or `false` |\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |"
+              }
+            },
+            {
+              "name": "Find One",
+              "request": {
+                "method": "GET",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{admin_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/admin/users/:userId",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "users",
+                    ":userId"
+                  ],
+                  "variable": [
+                    {
+                      "key": "userId",
+                      "value": "1"
+                    }
+                  ]
+                },
+                "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| userId | path | YES | Id of the user |\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 404 | `USER_NOT_FOUND` | No user has this id |"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

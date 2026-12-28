@@ -1,22 +1,18 @@
 import { z } from 'zod';
 
+const seconds = () => z.coerce.number().int().positive().default(60);
+const requests = (limit: number) => z.coerce.number().int().positive().default(limit);
+
+/** Requests allowed per IP within each window. */
 export const throttleSchema = z.object({
-  // Default sliding window (seconds) applied to every HTTP route.
-  THROTTLE_TTL_SECONDS: z.coerce.number().int().positive().default(60),
+  THROTTLE_TTL_SECONDS: seconds(),
+  THROTTLE_LIMIT: requests(100),
 
-  // Default request budget per IP within the window. Sensitive endpoints
-  // (login / OTP / refresh) override this via `@AuthThrottle()`.
-  THROTTLE_LIMIT: z.coerce.number().int().positive().default(100),
+  // Routes marked @AuthThrottle(): login, OTP, refresh.
+  AUTH_THROTTLE_TTL_SECONDS: seconds(),
+  AUTH_THROTTLE_LIMIT: requests(5),
 
-  // Stricter limit for credential / OTP / refresh endpoints. Read by
-  // @AuthThrottle() at decoration time (env loaded via bootstrap-env.ts).
-  AUTH_THROTTLE_TTL_SECONDS: z.coerce.number().int().positive().default(60),
-  AUTH_THROTTLE_LIMIT: z.coerce.number().int().positive().default(5),
-
-  // Stricter limit for file upload endpoints (photos, attachments).
-  // Read by @UploadThrottle() at decoration time.
-  UPLOAD_THROTTLE_TTL_SECONDS: z.coerce.number().int().positive().default(60),
-  UPLOAD_THROTTLE_LIMIT: z.coerce.number().int().positive().default(10),
+  // Routes marked @UploadThrottle().
+  UPLOAD_THROTTLE_TTL_SECONDS: seconds(),
+  UPLOAD_THROTTLE_LIMIT: requests(10),
 });
-
-export type ThrottleConfig = z.infer<typeof throttleSchema>;

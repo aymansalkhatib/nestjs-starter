@@ -1,31 +1,43 @@
-import { ValidationOptions } from 'class-validator';
-import { comparePropertyDecorator } from './compare-with-property.util';
+import { ValidateBy, ValidationArguments } from 'class-validator';
+
+import { TranslationKey, Translator } from 'infrastructure/i18n';
+
+type Comparable = number | string | Date;
 
 /**
- * Validates that this field's value is strictly greater than the value
- * of `property` on the same DTO. Uses JavaScript's relational `>`, so
- * it works for numbers as well as lexicographically-ordered strings
- * (ISO dates `YYYY-MM-DD`, times `HH:mm`, etc.).
- *
- * Returns `true` whenever either side is `null` / `undefined`, which
- * lets the decorator compose cleanly with `@IsOptional` and
- * `@SkipIfUndefined`.
- *
- * @example
- *   class WeeklySlotDto {
- *     @IsTimeHHMM() startTime: string;
- *     @IsTimeHHMMOrEndOfDay()
- *     @IsGreaterThan('startTime') endTime: string;
- *   }
+ * The value must be greater than another field of the same DTO. Works for numbers,
+ * dates, and text that sorts naturally, such as `HH:mm`. Passes while either side
+ * is missing: whether a field is required is for its own validators.
  */
-export function IsGreaterThan(property: string, validationOptions?: ValidationOptions) {
-  return comparePropertyDecorator(
-    {
-      decoratorName: 'isGreaterThan',
-      op: 'gt',
-      defaultMessageKey: 'common.validation.greater_than.invalid',
-    },
+export const IsGreaterThan = (property: string) =>
+  compareWith(property, 'common.validation.greater_than.invalid', (value, other) => value > other);
+
+/** Like `@IsGreaterThan()`, but accepts equal values. */
+export const IsGreaterThanOrEqual = (property: string) =>
+  compareWith(
     property,
-    validationOptions,
+    'common.validation.greater_than_or_equal.invalid',
+    (value, other) => value >= other,
+  );
+
+function compareWith(
+  property: string,
+  messageKey: TranslationKey,
+  isValid: (value: Comparable, other: Comparable) => boolean,
+): PropertyDecorator {
+  return ValidateBy(
+    {
+      name: 'compareWith',
+      validator: {
+        validate(value: Comparable | null | undefined, args?: ValidationArguments): boolean {
+          const other = (args!.object as Record<string, Comparable | null | undefined>)[property];
+          return value == null || other == null || isValid(value, other);
+        },
+      },
+    },
+    {
+      message: (args) =>
+        Translator.trValMsg(messageKey, { related: Translator.fieldLabel(property) })(args),
+    },
   );
 }

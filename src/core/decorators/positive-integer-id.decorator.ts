@@ -1,37 +1,23 @@
 import { applyDecorators } from '@nestjs/common';
 import { Transform } from 'class-transformer';
-import { IsInt, IsNotEmpty, Min } from 'class-validator';
+import { IsInt, Max, Min } from 'class-validator';
+
 import { Translator } from 'infrastructure/i18n';
+import { parseIntegerText } from 'shared/utils/number.util';
 
-interface PositiveIntegerIdOptions {
-  /**
-   * When `true`, an explicit `null` (or empty / `'null'`) value resolves to
-   * `null` and skips the integer validators — use for nullable FK columns
-   * where the caller may want to detach the relation. When `false` (default),
-   * those same inputs resolve to `undefined`, so an upstream `@IsNotEmpty`
-   * still rejects the field.
-   */
-  nullable?: boolean;
-}
+import { Required } from './required.decorator';
 
-/**
- * Body / query primary-key field: coerces the incoming value into a
- * positive integer and runs the standard integer-id validation chain
- * with i18n messages. Accepts numbers as well as numeric strings so it
- * is safe on both JSON bodies and query strings.
- */
-export function PositiveIntegerId({ nullable = false }: PositiveIntegerIdOptions = {}) {
+/** Largest value of a Postgres `integer` column. */
+export const MAX_ID = 2_147_483_647;
+
+/** Id of a related record, in a body or a query string. Add `@IsOptional()` when it may be null. */
+export function PositiveIntegerId(): PropertyDecorator {
+  const message = Translator.trValMsg('common.validation.id.invalid');
   return applyDecorators(
-    Transform(({ obj, key }) => {
-      const value = obj[key];
-      if (value === null || value === undefined || value === '' || value === 'null') {
-        return nullable ? null : undefined;
-      }
-      const num = Number(value);
-      return isNaN(num) ? undefined : num;
-    }),
-    IsNotEmpty({ message: Translator.trValMsg('common.validation.id.empty') }),
-    IsInt({ message: Translator.trValMsg('common.validation.id.integer') }),
-    Min(1, { message: Translator.trValMsg('common.validation.id.positive') }),
+    Transform(({ value }: { value: unknown }) => parseIntegerText(value)),
+    Required(),
+    IsInt({ message }),
+    Min(1, { message }),
+    Max(MAX_ID, { message }),
   );
 }

@@ -1,0 +1,15 @@
+{
+  "errors": {
+    "file_content_mismatch": "The content of the file does not match its type.",
+    "file_empty": "The file is empty.",
+    "file_not_found": "File not found.",
+    "file_required": "Choose a file to upload.",
+    "file_too_large": "The file is larger than the {max} limit.",
+    "file_type_not_allowed": "This file type is not allowed. Allowed types: {allowed}.",
+    "image_too_large": "The image must be at most {maxWidth}×{maxHeight} pixels.",
+    "image_too_small": "The image must be at least {minWidth}×{minHeight} pixels.",
+    "image_unreadable": "The image could not be read. Please try another file.",
+    "link_invalid": "This link is invalid or has expired.",
+    "unavailable": "File storage is not available right now. Please try again later."
+  }
+}

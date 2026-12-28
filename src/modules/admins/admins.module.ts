@@ -1,17 +1,18 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { RefreshTokensModule } from 'modules/refresh-tokens/refresh-tokens.module';
-import { AdminAuthController } from './controllers/admin-auth.controller';
+
+import { SessionsModule } from 'modules/sessions/sessions.module';
+
 import { AdminController } from './controllers/admin.controller';
+import { AdminAuthController } from './controllers/admin-auth.controller';
 import { AdminEntity } from './entities/admin.entity';
 import { AdminRepository } from './repositories/admin.repository';
-import { AdminAuthService } from './services/admin-auth.service';
 import { AdminService } from './services/admin.service';
+import { AdminAuthService } from './services/admin-auth.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([AdminEntity]), RefreshTokensModule],
+  imports: [TypeOrmModule.forFeature([AdminEntity]), SessionsModule],
   controllers: [AdminAuthController, AdminController],
   providers: [AdminRepository, AdminService, AdminAuthService],
-  exports: [AdminService],
 })
 export class AdminsModule {}

@@ -1,58 +1,46 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import * as jwt from 'jsonwebtoken';
+import { Injectable } from '@nestjs/common';
+import jwt from 'jsonwebtoken';
+import { z } from 'zod';
 
-import { EnvironmentConfig } from '../config/env.schema';
-import { AccessTokenPayload, DecodedAccessTokenPayload } from './interfaces';
+import { Role } from 'domain/enums/role.enum';
 
-/**
- * Signs and verifies access tokens.
- *
- * Refresh tokens are opaque and DB-backed — handled by `RefreshTokenService`,
- * not by this service.
- *
- * Security:
- *  - Algorithm is pinned to HS256 on BOTH sign and verify. Pinning on verify
- *    blocks the classic `alg: none` / RS↔HS confusion attacks.
- *  - `iss` and `aud` claims bind the token to this app. Verification rejects
- *    tokens whose claims don't match.
- */
-const JWT_ALGORITHM: jwt.Algorithm = 'HS256';
+import { AppConfigService } from '../config';
 
+const accessTokenClaimsSchema = z.object({
+  userId: z.number().int().positive(),
+  role: z.enum(Role),
+  /** When the token was issued, in Unix seconds. */
+  iat: z.number(),
+});
+
+export type AccessTokenClaims = z.infer<typeof accessTokenClaimsSchema>;
+
+/** Signs and verifies access tokens. Refresh tokens are opaque: see RefreshTokenService. */
 @Injectable()
 export class AppJwtService {
-  private readonly accessSecret: string;
-  private readonly accessExpiresInSeconds: number;
-  private readonly issuer: string;
-  private readonly audience: string;
+  constructor(private readonly config: AppConfigService) {}
 
-  constructor(private readonly configService: ConfigService<EnvironmentConfig>) {
-    this.accessSecret = this.configService.getOrThrow<string>('JWT_ACCESS_SECRET');
-    this.accessExpiresInSeconds = this.configService.getOrThrow<number>(
-      'JWT_ACCESS_EXPIRES_IN_SECONDS',
-    );
-    this.issuer = this.configService.getOrThrow<string>('JWT_ISSUER');
-    this.audience = this.configService.getOrThrow<string>('JWT_AUDIENCE');
-  }
-
-  createAccessToken(payload: AccessTokenPayload): string {
-    return jwt.sign(payload, this.accessSecret, {
-      algorithm: JWT_ALGORITHM,
-      expiresIn: this.accessExpiresInSeconds,
-      issuer: this.issuer,
-      audience: this.audience,
+  createAccessToken(payload: Omit<AccessTokenClaims, 'iat'>): string {
+    return jwt.sign(payload, this.config.get('JWT_ACCESS_SECRET'), {
+      algorithm: 'HS256',
+      expiresIn: this.config.get('JWT_ACCESS_EXPIRES_IN_SECONDS'),
+      issuer: this.config.get('JWT_ISSUER'),
+      audience: this.config.get('JWT_AUDIENCE'),
     });
   }
 
-  verifyAccessToken(token: string): DecodedAccessTokenPayload {
+  /** Returns null for a token that is malformed, expired, or not issued by this app. */
+  verifyAccessToken(token: string): AccessTokenClaims | null {
     try {
-      return jwt.verify(token, this.accessSecret, {
-        algorithms: [JWT_ALGORITHM],
-        issuer: this.issuer,
-        audience: this.audience,
-      }) as DecodedAccessTokenPayload;
+      const claims = jwt.verify(token, this.config.get('JWT_ACCESS_SECRET'), {
+        // Pinned, so a token cannot choose a weaker algorithm for its own check.
+        algorithms: ['HS256'],
+        issuer: this.config.get('JWT_ISSUER'),
+        audience: this.config.get('JWT_AUDIENCE'),
+      });
+      return accessTokenClaimsSchema.parse(claims);
     } catch {
-      throw new UnauthorizedException('Invalid or expired token');
+      return null;
     }
   }
 }

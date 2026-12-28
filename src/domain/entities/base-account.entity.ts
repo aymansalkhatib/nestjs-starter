@@ -1,39 +1,21 @@
-import { Role } from 'domain/enums/role.enum';
-import {
-  Column,
-  CreateDateColumn,
-  PrimaryGeneratedColumn,
-  UpdateDateColumn,
-} from 'typeorm';
+import { Column, CreateDateColumn, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
 /**
- * Shared identity + audit fields for every authenticatable entity.
- * Password lives on BasePasswordUserEntity so OTP-only accounts never
- * inherit a password column.
+ * Identity and audit columns shared by every account that can sign in.
+ * Password columns live in BasePasswordAccountEntity, so OTP-only accounts
+ * never carry them.
  */
 export abstract class BaseAccountEntity {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
+  @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 
-  @UpdateDateColumn({ type: 'timestamptz', name: 'updated_at' })
+  @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt: Date;
 
-  /**
-   * Soft account gate. The auth guard rejects principals whose account is
-   * inactive, so deactivating an account revokes access without deleting the
-   * row (and its history). Defaults to active.
-   */
-  @Column({ type: 'boolean', default: true, name: 'is_active' })
+  /** Deactivating an account revokes access without deleting the row and its history. */
+  @Column({ type: 'boolean', default: true })
   isActive: boolean;
-
-  /**
-   * Subclasses MUST decorate their override with `@Expose()` from
-   * class-transformer so the role appears in serialized responses —
-   * TypeScript disallows decorators on abstract members, so the
-   * decorator must live on the concrete override.
-   */
-  abstract get role(): Role;
 }

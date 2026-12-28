@@ -1,206 +1,123 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-  OnModuleInit,
-} from '@nestjs/common';
-import { AuthUserResolver } from 'core/auth/auth-user-resolver.interface';
-import { UserResolverRegistry } from 'core/auth/user-resolver.registry';
+import { Injectable, OnModuleInit } from '@nestjs/common';
+
+import { AuthPrincipal, AuthPrincipalResolver } from 'core/auth/auth-principal.interface';
+import { AuthPrincipalService } from 'core/auth/auth-principal.service';
+import { AppException } from 'core/exceptions/app.exception';
+import { PaginatedResponse } from 'core/pagination/paginated-response.interface';
 import { Role } from 'domain/enums/role.enum';
-import { IPaginatedResponse } from 'core/pagination/interfaces/paginated-response.interface';
+import { StorageService, UploadInput, Visibility } from 'infrastructure/storage';
 import { CityService } from 'modules/cities/services/city.service';
-import { RefreshTokenService } from 'modules/refresh-tokens/services/refresh-token.service';
-import { CacheKeys, CacheService } from 'infrastructure/cache';
-import { Translator } from 'infrastructure/i18n';
-import { Visibility } from 'infrastructure/storage/core/enums/visibility.enum';
-import { MulterAdapter, MulterFile } from 'infrastructure/storage/http/multer.adapter';
-import { StorageService } from 'infrastructure/storage/service/storage.service';
+import { SessionService } from 'modules/sessions/services/session.service';
+
 import { CompleteUserProfileDto } from '../dto/complete-user-profile.dto';
 import { CreateUserDto } from '../dto/create-user.dto';
-import { ListUsersAdminQueryDto } from '../dto/list-users-admin-query.dto';
+import { ListUsersQueryDto } from '../dto/list-users-query.dto';
 import { UpdateUserMeDto } from '../dto/update-user-me.dto';
 import { UserResponseDto } from '../dto/user-response.dto';
 import { UserEntity } from '../entities/user.entity';
 import { UserRepository } from '../repositories/user.repository';
 
-/**
- * Public face of the User module. Registers itself with
- * UserResolverRegistry on module init so JwtAuthGuard can hydrate
- * the principal for USER tokens.
- */
 @Injectable()
-export class UserService implements OnModuleInit, AuthUserResolver<UserEntity> {
+export class UserService implements AuthPrincipalResolver, OnModuleInit {
   constructor(
     private readonly userRepository: UserRepository,
-    private readonly userResolvers: UserResolverRegistry,
     private readonly cityService: CityService,
+    private readonly sessionService: SessionService,
     private readonly storageService: StorageService,
-    private readonly translator: Translator,
-    private readonly refreshTokenService: RefreshTokenService,
-    private readonly cacheService: CacheService,
+    private readonly principals: AuthPrincipalService,
   ) {}
 
   onModuleInit(): void {
-    this.userResolvers.register(Role.USER, this);
+    this.principals.register(Role.USER, this);
   }
 
-  // ---------- AuthUserResolver ----------
+  // ---------- Lookup ----------
 
-  async findByIdForAuth(id: number): Promise<UserEntity | null> {
-    return this.userRepository.findById(id);
+  async findPrincipalById(id: number): Promise<AuthPrincipal | null> {
+    const user = await this.userRepository.findById(id);
+    if (!user) return null;
+    const { isActive, isProfileCompleted } = user;
+    return { id, role: Role.USER, isActive, isProfileCompleted };
   }
 
-  // ---------- Facade lookups ----------
-
-  findByPhone(phone: string): Promise<UserEntity | null> {
-    return this.userRepository.findByPhone(phone);
+  findPage(query: ListUsersQueryDto): Promise<PaginatedResponse<UserEntity>> {
+    return this.userRepository.findPage(query);
   }
 
   async findByIdOrFail(id: number): Promise<UserEntity> {
     const user = await this.userRepository.findById(id);
-    if (!user) {
-      throw new NotFoundException(this.translator.tr('user.errors.not_found'));
-    }
+    if (!user) throw AppException.notFound('user.errors.not_found');
     return user;
   }
 
-  // ---------- Auth-side mutations ----------
-
-  /**
-   * First-login provisioning. Creates a stub user row keyed by phone
-   * with `isProfileCompleted = false`. Returns the existing row when
-   * one is already present so callers can use this as an idempotent
-   * "find or create" for the OTP-verify path.
-   */
-  async findOneOrCreateByPhone(phone: string): Promise<UserEntity> {
-    const existing = await this.userRepository.findByPhone(phone);
-    if (existing) return existing;
-
-    const created = this.userRepository.create({
-      phone,
-      isProfileCompleted: false,
-    });
-    return this.userRepository.save(created);
+  /** A user signs up by signing in: the first verified code creates the account. */
+  async findOrCreateByPhone(phone: string): Promise<UserEntity> {
+    return (
+      (await this.userRepository.findByPhone(phone)) ??
+      (await this.userRepository.create({ phone }))
+    );
   }
 
-  // ---------- User self-update ----------
+  // ---------- Own profile ----------
 
-  async resolvePhotoUrl(key: string | null): Promise<string | null> {
-    if (!key) return null;
-    const { url } = await this.storageService.getAccessUrl(key);
-    return url;
+  async completeProfile(id: number, dto: CompleteUserProfileDto): Promise<UserEntity> {
+    const { isProfileCompleted } = await this.findByIdOrFail(id);
+    if (isProfileCompleted) throw AppException.conflict('user.errors.profile_already_completed');
+
+    await this.cityService.assertExists(dto.cityId);
+    return this.updateAccount(id, { ...dto, isProfileCompleted: true });
   }
 
-  async buildResponseDto(user: UserEntity): Promise<UserResponseDto> {
-    const photoUrl = await this.resolvePhotoUrl(user.photoKey);
-    return UserResponseDto.fromEntity(user, photoUrl);
+  async updateProfile(id: number, dto: UpdateUserMeDto): Promise<UserEntity> {
+    if (dto.cityId) await this.cityService.assertExists(dto.cityId);
+    await this.userRepository.update(id, dto);
+    return this.findByIdOrFail(id);
   }
 
-  async uploadPhoto(user: UserEntity, file: MulterFile): Promise<UserEntity> {
-    const current = await this.reloadManaged(user);
-
-    const stored = await this.storageService.upload(MulterAdapter.toUploadInput(file), {
+  async updatePhoto(id: number, photo: UploadInput | undefined): Promise<UserEntity> {
+    const { photoKey: previousKey } = await this.findByIdOrFail(id);
+    const { key: photoKey } = await this.storageService.upload(photo, {
       visibility: Visibility.PUBLIC,
       folder: 'avatars/users',
     });
 
-    if (current.photoKey) {
-      await this.storageService.delete(current.photoKey).catch(() => undefined);
-    }
-
-    const saved = await this.userRepository.mergeAndSave(current, { photoKey: stored.key });
-    await this.invalidateAuthCache(saved.id);
-    return saved;
+    await this.userRepository.update(id, { photoKey });
+    await this.storageService.discard(previousKey);
+    return this.findByIdOrFail(id);
   }
 
-  async updateMe(user: UserEntity, dto: UpdateUserMeDto): Promise<UserEntity> {
-    if (dto.cityId !== undefined && dto.cityId !== null) {
-      await this.cityService.assertExists(dto.cityId);
-    }
-    const current = await this.reloadManaged(user);
-    const saved = await this.userRepository.mergeAndSave(current, dto);
-    await this.invalidateAuthCache(saved.id);
-    return saved;
-  }
+  // ---------- Administration ----------
 
-  async completeProfile(user: UserEntity, dto: CompleteUserProfileDto): Promise<UserEntity> {
-    const current = await this.reloadManaged(user);
-    if (current.isProfileCompleted) {
-      throw new BadRequestException(this.translator.tr('user.errors.profile_already_completed'));
+  async create(dto: CreateUserDto): Promise<UserEntity> {
+    if (await this.userRepository.existsByPhone(dto.phone)) {
+      throw AppException.conflict('user.errors.phone_taken');
     }
     await this.cityService.assertExists(dto.cityId);
-    const saved = await this.userRepository.mergeAndSave(current, {
-      ...dto,
-      isProfileCompleted: true,
-    });
-    await this.invalidateAuthCache(saved.id);
-    return saved;
+    return this.userRepository.create({ ...dto, isProfileCompleted: true });
   }
 
-  /**
-   * Reloads a managed entity for the authenticated principal. The guard's
-   * `request.user` is a plain JSON object under the Redis auth cache (no entity
-   * prototype, dates as strings); writes must target a freshly loaded row.
-   */
-  private async reloadManaged(user: UserEntity): Promise<UserEntity> {
-    return this.findByIdOrFail(user.id);
+  activate(id: number): Promise<UserEntity> {
+    return this.updateAccount(id, { isActive: true });
   }
 
-  /** Drops the cached auth principal so a mutation reflects on the next request. */
-  private invalidateAuthCache(id: number): Promise<void> {
-    return this.cacheService.delete(CacheKeys.authUser(Role.USER, id));
+  /** Signs the user out everywhere and refuses new sign-ins. */
+  async deactivate(id: number): Promise<UserEntity> {
+    const user = await this.updateAccount(id, { isActive: false });
+    await this.sessionService.closeAll(Role.USER, id);
+    return user;
   }
 
-  // ---------- Admin-side ----------
+  // ---------- Response ----------
 
-  findPageForAdmin(query: ListUsersAdminQueryDto): Promise<IPaginatedResponse<UserEntity>> {
-    return this.userRepository.findPageForAdmin(query);
+  async buildResponseDto(user: UserEntity): Promise<UserResponseDto> {
+    const photo = user.photoKey ? await this.storageService.getAccessUrl(user.photoKey) : null;
+    return UserResponseDto.fromEntity(user, photo?.url ?? null);
   }
 
-  async createByAdmin(dto: CreateUserDto): Promise<UserEntity> {
-    const existing = await this.userRepository.findByPhone(dto.phone);
-    if (existing) {
-      throw new ConflictException(this.translator.tr('user.errors.phone_taken'));
-    }
-    await this.cityService.assertExists(dto.cityId);
-    const user = this.userRepository.create({
-      ...dto,
-      isProfileCompleted: true,
-    });
-    return this.userRepository.save(user);
-  }
-
-  /**
-   * Disables a user: blocks future authentication, kills active sessions, and
-   * drops the cached principal so the change takes effect on the next request
-   * rather than after the auth-cache TTL.
-   */
-  async deactivateByAdmin(id: number): Promise<UserEntity> {
-    const user = await this.findByIdOrFail(id);
-    const updated = await this.userRepository.mergeAndSave(user, { isActive: false });
-    await this.refreshTokenService.revokeAllForUser(id, Role.USER);
-    await this.invalidateAuthCache(id);
-    return updated;
-  }
-
-  /**
-   * Re-enables a user. Drops the cached principal so a stale `isActive:false`
-   * entry (cached while the account was disabled) can't lock the user out of an
-   * otherwise valid session after re-activation.
-   */
-  async activateByAdmin(id: number): Promise<UserEntity> {
-    const user = await this.findByIdOrFail(id);
-    const updated = await this.userRepository.mergeAndSave(user, { isActive: true });
-    await this.invalidateAuthCache(id);
-    return updated;
-  }
-
-  // ---------- Cross-module assertions ----------
-
-  assertProfileCompleted(user: UserEntity): void {
-    if (!user.isProfileCompleted) {
-      throw new BadRequestException(this.translator.tr('user.errors.profile_not_completed'));
-    }
+  /** For changes to what AuthPrincipal holds: they must apply from the next request. */
+  private async updateAccount(id: number, changes: Partial<UserEntity>): Promise<UserEntity> {
+    await this.userRepository.update(id, changes);
+    await this.principals.invalidate(Role.USER, id);
+    return this.findByIdOrFail(id);
   }
 }

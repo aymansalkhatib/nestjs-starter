@@ -2,13 +2,13 @@
   "info": {
     "_postman_id": "d5e6f708-9a0b-4c1d-8e2f-3a4b5c6d7e8f",
     "name": "Cities",
-    "description": "## Cities\n\n### Base URL\n`{{base_url}}/api/v1`\n\n### Authentication\nPublic list/get endpoints require no token. Admin mutators require `Authorization: Bearer {{admin_access_token}}`.\n\n### Environment Variables\n| Variable | Description |\n|---|---|\n| `base_url` | API base URL |\n| `admin_access_token` | Admin JWT (auto-set on login) |",
+    "description": "Lookup of cities: anyone reads it, admins manage it.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
       "name": "Admin",
-      "description": "Admin-only mutators for cities (create, update, delete).",
+      "description": "Manages the cities.",
       "item": [
         {
           "name": "Create",
@@ -16,22 +16,31 @@
             "method": "POST",
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{admin_access_token}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
             },
             "header": [],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"nameEn\": \"Damascus\",\n  \"nameAr\": \"دمشق\"\n}",
-              "options": { "raw": { "language": "json" } }
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": {
-              "raw": "{{base_url}}/api/v1/cities/admin",
+              "raw": "{{base_url}}/api/v1/admin/cities",
               "host": ["{{base_url}}"],
-              "path": ["api", "v1", "cities", "admin"]
+              "path": ["api", "v1", "admin", "cities"]
             },
-            "description": "### Auth\nBearer `{{admin_access_token}}` — required (Admin role).\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| nameEn | string | YES | English name, max 128 chars. Globally unique. |\n| nameAr | string | YES | Arabic name, max 128 chars. Globally unique. |\n\n### Errors\n| Code | Reason |\n|---|---|\n| 401 | Missing/expired access token |\n| 403 | Insufficient role |\n| 409 | City name (en or ar) already exists |\n| 422 | Validation failed |"
-          },
-          "response": []
+            "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| nameEn | string | YES | Up to 128 characters |\n| nameAr | string | YES | Up to 128 characters |\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 409 | `CITY_NAME_EN_TAKEN` | The English name is in use |\n| 409 | `CITY_NAME_AR_TAKEN` | The Arabic name is in use |"
+          }
         },
         {
           "name": "Update",
@@ -39,23 +48,37 @@
             "method": "PATCH",
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{admin_access_token}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
             },
             "header": [],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"nameEn\": \"Old Damascus\",\n  \"nameAr\": \"دمشق القديمة\"\n}",
-              "options": { "raw": { "language": "json" } }
+              "raw": "{\n  \"nameEn\": \"Old Damascus\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": {
-              "raw": "{{base_url}}/api/v1/cities/admin/:cityId",
+              "raw": "{{base_url}}/api/v1/admin/cities/:cityId",
               "host": ["{{base_url}}"],
-              "path": ["api", "v1", "cities", "admin", ":cityId"],
-              "variable": [{ "key": "cityId", "value": "1" }]
+              "path": ["api", "v1", "admin", "cities", ":cityId"],
+              "variable": [
+                {
+                  "key": "cityId",
+                  "value": "1"
+                }
+              ]
             },
-            "description": "### Auth\nBearer `{{admin_access_token}}` — required (Admin role).\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| nameEn | string | Optional | New English name. |\n| nameAr | string | Optional | New Arabic name. |\n\n### Notes\nOmitted fields are left unchanged.\n\n### Errors\n| Code | Reason |\n|---|---|\n| 401 | Missing/expired access token |\n| 403 | Insufficient role |\n| 404 | City not found |\n| 409 | City name (en or ar) already exists |\n| 422 | Validation failed |"
-          },
-          "response": []
+            "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| cityId | path | YES | Id of the city |\n| nameEn | string | Optional | Up to 128 characters |\n| nameAr | string | Optional | Up to 128 characters |\n\n### Notes\nChanges only the fields sent.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 404 | `CITY_NOT_FOUND` | No city has this id |\n| 409 | `CITY_NAME_EN_TAKEN` | The English name is in use |\n| 409 | `CITY_NAME_AR_TAKEN` | The Arabic name is in use |"
+          }
         },
         {
           "name": "Delete",
@@ -63,24 +86,34 @@
             "method": "DELETE",
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{admin_access_token}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
             },
             "header": [],
             "url": {
-              "raw": "{{base_url}}/api/v1/cities/admin/:cityId",
+              "raw": "{{base_url}}/api/v1/admin/cities/:cityId",
               "host": ["{{base_url}}"],
-              "path": ["api", "v1", "cities", "admin", ":cityId"],
-              "variable": [{ "key": "cityId", "value": "1" }]
+              "path": ["api", "v1", "admin", "cities", ":cityId"],
+              "variable": [
+                {
+                  "key": "cityId",
+                  "value": "1"
+                }
+              ]
             },
-            "description": "### Auth\nBearer `{{admin_access_token}}` — required (Admin role).\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| cityId | path param | YES | City ID. |\n\n### Errors\n| Code | Reason |\n|---|---|\n| 401 | Missing/expired access token |\n| 403 | Insufficient role |\n| 404 | City not found |\n| 409 | City is referenced by other rows (areas, users) and cannot be removed |"
-          },
-          "response": []
+            "description": "### Auth\nBearer `{{admin_access_token}}`: Admin role.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| cityId | path | YES | Id of the city |\n\n### Notes\nAnswers 204 with no body.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 401 | `AUTH_MISSING_TOKEN` | No access token |\n| 401 | `AUTH_INVALID_TOKEN` | Invalid or expired access token |\n| 403 | `AUTH_FORBIDDEN_ROLE` | Signed in with another role |\n| 404 | `CITY_NOT_FOUND` | No city has this id |\n| 409 | `CITY_CANNOT_DELETE_IN_USE` | Areas or users belong to it |"
+          }
         }
       ]
     },
     {
       "name": "Public",
-      "description": "Public read endpoints for browsing cities.",
+      "description": "Reads the cities.",
       "item": [
         {
           "name": "Find All",
@@ -92,9 +125,8 @@
               "host": ["{{base_url}}"],
               "path": ["api", "v1", "cities"]
             },
-            "description": "### Auth\nNone — public.\n\n### Input\nNone — returns the full list of cities (unpaginated lookup).\n\n### Errors\nNone in the normal path."
-          },
-          "response": []
+            "description": "### Auth\nNone: public.\n\n### Input\nNone.\n\n### Notes\nThe whole list, on one page.\n\n### Errors\nNone of its own."
+          }
         },
         {
           "name": "Find One",
@@ -105,11 +137,15 @@
               "raw": "{{base_url}}/api/v1/cities/:cityId",
               "host": ["{{base_url}}"],
               "path": ["api", "v1", "cities", ":cityId"],
-              "variable": [{ "key": "cityId", "value": "1" }]
+              "variable": [
+                {
+                  "key": "cityId",
+                  "value": "1"
+                }
+              ]
             },
-            "description": "### Auth\nNone — public.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| cityId | path param | YES | City ID. |\n\n### Errors\n| Code | Reason |\n|---|---|\n| 404 | City not found |"
-          },
-          "response": []
+            "description": "### Auth\nNone: public.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| cityId | path | YES | Id of the city |\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 404 | `CITY_NOT_FOUND` | No city has this id |"
+          }
         }
       ]
     }

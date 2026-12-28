@@ -34,10 +34,7 @@ export function localDayOf(instant: Date, tz: IanaTz): string {
  * `[start of localDay in tz, start of next local day in tz)`. May be
  * 23h or 25h on DST transitions; in non-DST tz it is always 24h.
  */
-export function localDayBoundsToUtc(
-  localDay: string,
-  tz: IanaTz,
-): { start: Date; end: Date } {
+export function localDayBoundsToUtc(localDay: string, tz: IanaTz): { start: Date; end: Date } {
   const start = localTimeToUtc(localDay, '00:00', tz);
   const end = localTimeToUtc(addOneLocalDay(localDay), '00:00', tz);
   return { start, end };

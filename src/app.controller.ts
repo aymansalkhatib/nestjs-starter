@@ -1,7 +1,10 @@
-import { Controller, Get, Res } from '@nestjs/common';
-import { Response } from 'express';
-import { Public } from './core/decorators/public.decorator';
-import { AppInfo, AppService } from './app.service';
+import { Controller, Get, Header, Res } from '@nestjs/common';
+import type { Response } from 'express';
+
+import { Public } from 'core/decorators/public.decorator';
+
+import { type AppInfo, AppService } from './app.service';
+import { renderLandingPage } from './landing-page';
 
 @Public()
 @Controller()
@@ -9,12 +12,13 @@ export class AppController {
   constructor(private readonly appService: AppService) {}
 
   @Get()
-  getLandingPage(@Res() res: Response): void {
-    res.type('text/html').send(this.appService.getLandingPage());
+  @Header('Content-Type', 'text/html; charset=utf-8')
+  showLandingPage(@Res() response: Response): void {
+    response.send(renderLandingPage(this.appService.getInfo()));
   }
 
-  @Get('info')
-  getAppInfo(): AppInfo {
-    return this.appService.getAppInfo();
+  @Get('api/info')
+  showInfo(): AppInfo {
+    return this.appService.getInfo();
   }
 }

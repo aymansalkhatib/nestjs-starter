@@ -1,9 +1,7 @@
 {
-    "errors": {
-        "not_found": "Area not found.",
-        "name_en_taken": "An area with this English name already exists in this city.",
-        "name_ar_taken": "An area with this Arabic name already exists in this city.",
-        "area_not_in_city": "The selected area does not belong to the specified city.",
-        "cannot_delete_in_use": "Cannot delete this area because it is linked to existing records."
-    }
+  "errors": {
+    "name_ar_taken": "An area with this Arabic name already exists in this city.",
+    "name_en_taken": "An area with this English name already exists in this city.",
+    "not_found": "Area not found."
+  }
 }

@@ -1,20 +1,5 @@
-import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
-import { Translator } from 'infrastructure/i18n';
+import { PartialType } from '@nestjs/mapped-types';
 
-/**
- * DTO for updating an existing city. All fields are optional.
- * If provided, names must be unique across all cities.
- */
-export class UpdateCityDto {
-  @IsOptional()
-  @IsString({ message: Translator.trValMsg('common.validation.string.invalid') })
-  @IsNotEmpty({ message: Translator.trValMsg('common.validation.string.empty') })
-  @MaxLength(128, { message: Translator.trValMsg('common.validation.string.too_long') })
-  nameEn?: string;
+import { CreateCityDto } from './create-city.dto';
 
-  @IsOptional()
-  @IsString({ message: Translator.trValMsg('common.validation.string.invalid') })
-  @IsNotEmpty({ message: Translator.trValMsg('common.validation.string.empty') })
-  @MaxLength(128, { message: Translator.trValMsg('common.validation.string.too_long') })
-  nameAr?: string;
-}
+export class UpdateCityDto extends PartialType(CreateCityDto, { skipNullProperties: false }) {}

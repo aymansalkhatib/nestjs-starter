@@ -1,37 +1,15 @@
-import { Injectable, NestMiddleware } from '@nestjs/common';
-import { NextFunction, Request, Response } from 'express';
-import { CASE_FORMAT_HEADER, CaseConverterUtils, SNAKE_CASE } from 'shared/utils/case-converter.utils';
+import type { NextFunction, Request, Response } from 'express';
 
-@Injectable()
-export class CamelCaseMiddleware implements NestMiddleware {
-  use(req: Request, _res: Response, next: NextFunction): void {
-    const caseFormat = (req.headers[CASE_FORMAT_HEADER] as string | undefined)?.toLowerCase();
+import { toCamelCaseKeys } from 'shared/utils/case-converter.util';
 
-    if (caseFormat !== SNAKE_CASE) {
-      return next();
-    }
+import { wantsSnakeCase } from '../interceptors/snake-case.interceptor';
 
-    if (req.body) {
-      req.body = CaseConverterUtils.toCamelCase(req.body);
-    }
-
-    if (req.query && Object.keys(req.query).length > 0) {
-      redefineRequestProp(req, 'query', CaseConverterUtils.toCamelCase(req.query));
-    }
-
-    if (req.params && Object.keys(req.params).length > 0) {
-      redefineRequestProp(req, 'params', CaseConverterUtils.toCamelCase(req.params));
-    }
-
-    next();
+/** Lets a client that sends `X-Case-Format: snake` write its body and query in snake_case. */
+export function camelCaseRequest(request: Request, _response: Response, next: NextFunction): void {
+  if (wantsSnakeCase(request)) {
+    request.body = toCamelCaseKeys(request.body);
+    // Express 5 computes `query` in a getter, so it can only be redefined.
+    Object.defineProperty(request, 'query', { value: toCamelCaseKeys(request.query) });
   }
-}
-
-function redefineRequestProp(req: Request, prop: 'query' | 'params', value: unknown): void {
-  Object.defineProperty(req, prop, {
-    value,
-    writable: true,
-    enumerable: true,
-    configurable: true,
-  });
+  next();
 }

@@ -1,0 +1,76 @@
+{
+  "info": {
+    "_postman_id": "e6f70819-ab1c-4d2e-9f3a-4b5c6d7e8f90",
+    "name": "Sessions",
+    "description": "Renews and closes the session of an account of any role.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "description": "The refresh token identifies the account, so both requests are public.",
+      "item": [
+        {
+          "name": "Refresh",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{admin_refresh_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/refresh",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "auth", "refresh"]
+            },
+            "description": "### Auth\nNone: public.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| refreshToken | string | YES | The last one received |\n\n### Notes\nA refresh token works once: keep the one in the answer. Send one refresh at a time. A token that comes back later than 10 seconds after its exchange has been copied, so its session is closed. The other sessions of the account stay open.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 401 | `AUTH_INVALID_TOKEN` | Unknown, expired or already used |\n| 401 | `AUTH_ACCOUNT_DISABLED` | The account is not active |\n| 429 | `TOO_MANY_REQUESTS` | Rate limit reached |"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const { data } = pm.response.json();",
+                  "const role = data?.role ?? data?.user?.role;",
+                  "if (role && data.accessToken) {",
+                  "  pm.environment.set(`${role}_access_token`, data.accessToken);",
+                  "  pm.environment.set(`${role}_refresh_token`, data.refreshToken);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{admin_refresh_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/logout",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "auth", "logout"]
+            },
+            "description": "### Auth\nNone: public.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| refreshToken | string | YES | Session to close |\n\n### Notes\nCloses this session only. Any refresh token of the session does, and an unknown one succeeds too.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 429 | `TOO_MANY_REQUESTS` | Rate limit reached |"
+          }
+        }
+      ]
+    }
+  ]
+}

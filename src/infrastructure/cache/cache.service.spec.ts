@@ -1,62 +1,92 @@
-import { ICacheDriver } from './drivers/cache-driver.interface';
+import { Logger } from '@nestjs/common';
+
+import { CacheDriver } from './cache.driver';
 import { CacheService } from './cache.service';
+import { NoopCacheDriver } from './noop-cache.driver';
 
 describe('CacheService', () => {
-  let driver: jest.Mocked<ICacheDriver>;
+  let driver: jest.Mocked<CacheDriver>;
   let service: CacheService;
 
   beforeEach(() => {
     driver = {
-      get: jest.fn(),
+      get: jest.fn().mockResolvedValue(null),
       set: jest.fn().mockResolvedValue(undefined),
       delete: jest.fn().mockResolvedValue(undefined),
-      deletePattern: jest.fn().mockResolvedValue(undefined),
     };
     service = new CacheService(driver);
   });
 
-  it('delegates get/set/delete/deletePattern to the driver', async () => {
-    driver.get.mockResolvedValue('v');
-    await expect(service.get('k')).resolves.toBe('v');
+  describe('getOrSet', () => {
+    it('returns the cached value without loading it again', async () => {
+      driver.get.mockResolvedValue({ id: 1 });
+      const load = jest.fn();
 
-    await service.set('k', 'v', 30);
-    expect(driver.set).toHaveBeenCalledWith('k', 'v', 30);
+      await expect(service.getOrSet('key', load, 60)).resolves.toEqual({ id: 1 });
+      expect(load).not.toHaveBeenCalled();
+    });
 
-    await service.delete('k');
-    expect(driver.delete).toHaveBeenCalledWith('k');
+    it('loads and caches the value on a miss', async () => {
+      await expect(service.getOrSet('key', () => Promise.resolve('fresh'), 60)).resolves.toBe(
+        'fresh',
+      );
+      expect(driver.set).toHaveBeenCalledWith('key', 'fresh', 60);
+    });
 
-    await service.deletePattern('auth:user:*');
-    expect(driver.deletePattern).toHaveBeenCalledWith('auth:user:*');
+    it('does not cache a null result', async () => {
+      await expect(service.getOrSet('key', () => Promise.resolve(null), 60)).resolves.toBeNull();
+      expect(driver.set).not.toHaveBeenCalled();
+    });
+
+    it('propagates a failure of the loader', async () => {
+      const load = () => Promise.reject(new Error('database offline'));
+
+      await expect(service.getOrSet('key', load, 60)).rejects.toThrow('database offline');
+    });
   });
 
-  describe('getOrSet', () => {
-    it('returns the cached value and skips the factory on a hit', async () => {
-      driver.get.mockResolvedValue('cached');
-      const factory = jest.fn();
-      await expect(service.getOrSet('k', factory, 30)).resolves.toBe('cached');
-      expect(factory).not.toHaveBeenCalled();
-      expect(driver.set).not.toHaveBeenCalled();
+  describe('when the backend is down', () => {
+    const offline = new Error('connection refused');
+
+    beforeEach(() => {
+      driver.get.mockRejectedValue(offline);
+      driver.set.mockRejectedValue(offline);
+      driver.delete.mockRejectedValue(offline);
     });
 
-    it('runs the factory and caches its result on a miss', async () => {
+    it('serves the loaded value as if it were a miss', async () => {
+      await expect(service.getOrSet('key', () => Promise.resolve('fresh'), 60)).resolves.toBe(
+        'fresh',
+      );
+    });
+
+    it('skips writes and deletions', async () => {
+      await expect(service.set('key', 1, 60)).resolves.toBeUndefined();
+      await expect(service.delete('key')).resolves.toBeUndefined();
+    });
+
+    it('logs once per outage and once on recovery', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockClear();
+      const log = jest.spyOn(Logger.prototype, 'log').mockClear();
+
+      await service.get('key');
+      await service.get('key');
+      expect(warn).toHaveBeenCalledTimes(1);
+
       driver.get.mockResolvedValue(null);
-      const factory = jest.fn().mockResolvedValue('fresh');
-      await expect(service.getOrSet('k', factory, 30)).resolves.toBe('fresh');
-      expect(driver.set).toHaveBeenCalledWith('k', 'fresh', 30);
+      await service.get('key');
+      expect(log).toHaveBeenCalledTimes(1);
     });
+  });
 
-    it('does NOT cache a null factory result (avoids caching "not found")', async () => {
-      driver.get.mockResolvedValue(null);
-      const factory = jest.fn().mockResolvedValue(null);
-      await expect(service.getOrSet('k', factory, 30)).resolves.toBeNull();
-      expect(driver.set).not.toHaveBeenCalled();
-    });
+  it('loads every time with the noop driver', async () => {
+    const load = jest.fn().mockResolvedValue('value');
+    const uncached = new CacheService(new NoopCacheDriver());
 
-    it('treats a cached falsy-but-defined value (0) as a hit', async () => {
-      driver.get.mockResolvedValue(0);
-      const factory = jest.fn();
-      await expect(service.getOrSet('k', factory, 30)).resolves.toBe(0);
-      expect(factory).not.toHaveBeenCalled();
-    });
+    await uncached.getOrSet('key', load, 60);
+    await uncached.getOrSet('key', load, 60);
+    await uncached.delete('key');
+
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });

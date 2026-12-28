@@ -1,3 +1,3 @@
 export * from './app-database.module';
-export * from './app-database.options';
-export * from './app-database.constants';
+export * from './postgres-error.util';
+export * from './update-by-id.util';

@@ -1,163 +1,89 @@
-import {
-  ForbiddenException,
-  InternalServerErrorException,
-  UnauthorizedException,
-} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { Role } from 'domain/enums/role.enum';
-import { BaseAccountEntity } from 'domain/entities/base-account.entity';
-import { CacheService } from 'infrastructure/cache';
-import { AppJwtService } from 'infrastructure/jwt/app-jwt.service';
-import { DecodedAccessTokenPayload } from 'infrastructure/jwt/interfaces';
-import { UserResolverRegistry } from 'core/auth/user-resolver.registry';
-import { IS_PUBLIC_KEY } from 'core/decorators/public.decorator';
+
+import { AuthPrincipal } from 'core/auth/auth-principal.interface';
+import { AuthPrincipalService } from 'core/auth/auth-principal.service';
 import { ROLES_KEY } from 'core/decorators/protected.decorator';
-import { createExecutionContext, createTranslatorMock } from 'test-utils/test-helpers';
+import { IS_PUBLIC_KEY } from 'core/decorators/public.decorator';
+import { Role } from 'domain/enums/role.enum';
+import { AppJwtService } from 'infrastructure/jwt';
+import { createExecutionContext, createRequest } from 'test-utils/test-helpers';
+
 import { JwtAuthGuard } from './jwt-auth.guard';
 
-function activeUser(over: Partial<BaseAccountEntity> = {}): BaseAccountEntity {
-  return { id: 1, isActive: true, ...over } as BaseAccountEntity;
-}
-
 describe('JwtAuthGuard', () => {
-  let guard: JwtAuthGuard;
-  let reflector: { getAllAndOverride: jest.Mock };
-  let jwtService: { verifyAccessToken: jest.Mock };
-  let resolverRegistry: { get: jest.Mock };
-  let cacheService: { getOrSet: jest.Mock };
-  let resolver: { findByIdForAuth: jest.Mock };
-  const translator = createTranslatorMock();
-
-  const validPayload: DecodedAccessTokenPayload = {
-    userId: 1,
-    role: Role.ADMIN,
-  } as DecodedAccessTokenPayload;
+  const principal: AuthPrincipal = { id: 1, role: Role.ADMIN, isActive: true };
+  const jwtService = { verifyAccessToken: jest.fn() };
+  const principals = { findOne: jest.fn() };
 
   beforeEach(() => {
-    reflector = { getAllAndOverride: jest.fn() };
-    jwtService = { verifyAccessToken: jest.fn().mockReturnValue(validPayload) };
-    resolver = { findByIdForAuth: jest.fn().mockResolvedValue(activeUser()) };
-    resolverRegistry = { get: jest.fn().mockReturnValue(resolver) };
-    cacheService = {
-      getOrSet: jest.fn((_key: string, factory: () => Promise<unknown>) => factory()),
-    };
-    (translator.tr as jest.Mock).mockClear();
-
-    guard = new JwtAuthGuard(
-      reflector as unknown as Reflector,
-      jwtService as unknown as AppJwtService,
-      resolverRegistry as unknown as UserResolverRegistry,
-      translator,
-      cacheService as unknown as CacheService,
-    );
+    jwtService.verifyAccessToken.mockReturnValue({ userId: 1, role: Role.ADMIN, iat: 1000 });
+    principals.findOne.mockResolvedValue(principal);
   });
 
-  function reflectorReturns({ isPublic = false, roles }: { isPublic?: boolean; roles?: Role[] }) {
-    reflector.getAllAndOverride.mockImplementation((key: string) => {
-      if (key === IS_PUBLIC_KEY) return isPublic;
-      if (key === ROLES_KEY) return roles;
-      return undefined;
+  const run = async ({
+    authorization = 'Bearer token',
+    isPublic = false,
+    roles = undefined as Role[] | undefined,
+  } = {}) => {
+    const metadata: Record<string, unknown> = { [IS_PUBLIC_KEY]: isPublic, [ROLES_KEY]: roles };
+    const reflector = { getAllAndOverride: (key: string) => metadata[key] };
+    const guard = new JwtAuthGuard(
+      reflector as unknown as Reflector,
+      jwtService as unknown as AppJwtService,
+      principals as unknown as AuthPrincipalService,
+    );
+    const request = createRequest(authorization ? { authorization } : {}) as { user?: unknown };
+    const isAllowed = await guard.canActivate(createExecutionContext(request));
+    return { isAllowed, user: request.user };
+  };
+
+  it('opens a public route without reading the token', async () => {
+    await expect(run({ isPublic: true, authorization: '' })).resolves.toEqual({
+      isAllowed: true,
+      user: undefined,
     });
-  }
-
-  function contextWithAuth(header?: string) {
-    return createExecutionContext({
-      request: { headers: header ? { authorization: header } : {} },
-    });
-  }
-
-  it('allows public routes without inspecting the token', async () => {
-    reflectorReturns({ isPublic: true });
-    const ctx = contextWithAuth();
-
-    await expect(guard.canActivate(ctx)).resolves.toBe(true);
     expect(jwtService.verifyAccessToken).not.toHaveBeenCalled();
   });
 
-  it('rejects a request with no Authorization header', async () => {
-    reflectorReturns({});
-    await expect(guard.canActivate(contextWithAuth())).rejects.toThrow(UnauthorizedException);
-    expect(translator.tr).toHaveBeenCalledWith('auth.errors.missing_token');
+  it.each([
+    ['any role', undefined],
+    ['its role', [Role.USER, Role.ADMIN]],
+  ])('lets an account into a route for %s and attaches it to the request', async (_, roles) => {
+    await expect(run({ roles })).resolves.toEqual({ isAllowed: true, user: principal });
   });
 
-  it('rejects a non-Bearer scheme', async () => {
-    reflectorReturns({});
-    await expect(
-      guard.canActivate(contextWithAuth('Basic abc')),
-    ).rejects.toThrow(UnauthorizedException);
+  it.each(['', 'Basic abc', 'Bearer', 'Bearer a b'])(
+    'asks for a token when the header is %p',
+    async (authorization) => {
+      await expect(run({ authorization })).rejects.toMatchObject({ code: 'AUTH_MISSING_TOKEN' });
+    },
+  );
+
+  it('refuses a token that does not verify', async () => {
+    jwtService.verifyAccessToken.mockReturnValue(null);
+
+    await expect(run()).rejects.toMatchObject({ code: 'AUTH_INVALID_TOKEN' });
   });
 
-  it('rejects when token verification throws', async () => {
-    reflectorReturns({});
-    jwtService.verifyAccessToken.mockImplementation(() => {
-      throw new Error('bad sig');
+  it('refuses another role', async () => {
+    await expect(run({ roles: [Role.USER] })).rejects.toMatchObject({
+      code: 'AUTH_FORBIDDEN_ROLE',
     });
-    await expect(
-      guard.canActivate(contextWithAuth('Bearer x')),
-    ).rejects.toThrow(UnauthorizedException);
-    expect(translator.tr).toHaveBeenCalledWith('auth.errors.invalid_token');
   });
 
-  it('rejects a token whose role is outside the Role enum', async () => {
-    reflectorReturns({});
-    jwtService.verifyAccessToken.mockReturnValue({ userId: 1, role: 'superuser' });
-    await expect(
-      guard.canActivate(contextWithAuth('Bearer x')),
-    ).rejects.toThrow(UnauthorizedException);
+  it('refuses an account that is gone or disabled', async () => {
+    principals.findOne.mockResolvedValueOnce(null);
+    await expect(run()).rejects.toMatchObject({ code: 'AUTH_ACCOUNT_NOT_FOUND' });
+
+    principals.findOne.mockResolvedValueOnce({ ...principal, isActive: false });
+    await expect(run()).rejects.toMatchObject({ code: 'AUTH_ACCOUNT_DISABLED' });
   });
 
-  it('forbids a valid token whose role is not in the required set', async () => {
-    reflectorReturns({ roles: [Role.USER] });
-    await expect(
-      guard.canActivate(contextWithAuth('Bearer x')),
-    ).rejects.toThrow(ForbiddenException);
-    expect(translator.tr).toHaveBeenCalledWith('auth.errors.forbidden_role');
-  });
+  it('refuses a token older than the account allows', async () => {
+    principals.findOne.mockResolvedValueOnce({ ...principal, tokensValidFrom: 1001 });
+    await expect(run()).rejects.toMatchObject({ code: 'AUTH_INVALID_TOKEN' });
 
-  it('throws 500 when no resolver is registered for the role', async () => {
-    reflectorReturns({ roles: [Role.ADMIN] });
-    resolverRegistry.get.mockReturnValue(undefined);
-    await expect(
-      guard.canActivate(contextWithAuth('Bearer x')),
-    ).rejects.toThrow(InternalServerErrorException);
-  });
-
-  it('rejects when the principal cannot be found', async () => {
-    reflectorReturns({ roles: [Role.ADMIN] });
-    cacheService.getOrSet.mockResolvedValue(null);
-    await expect(
-      guard.canActivate(contextWithAuth('Bearer x')),
-    ).rejects.toThrow(UnauthorizedException);
-    expect(translator.tr).toHaveBeenCalledWith('auth.errors.account_not_found');
-  });
-
-  it('rejects a disabled (inactive) account', async () => {
-    reflectorReturns({ roles: [Role.ADMIN] });
-    cacheService.getOrSet.mockResolvedValue(activeUser({ isActive: false }));
-    await expect(
-      guard.canActivate(contextWithAuth('Bearer x')),
-    ).rejects.toThrow(UnauthorizedException);
-    expect(translator.tr).toHaveBeenCalledWith('auth.errors.account_disabled');
-  });
-
-  it('passes and attaches the principal on a valid request', async () => {
-    reflectorReturns({ roles: [Role.ADMIN] });
-    const request: Record<string, unknown> = { headers: { authorization: 'Bearer x' } };
-    const ctx = createExecutionContext({ request });
-
-    await expect(guard.canActivate(ctx)).resolves.toBe(true);
-    expect(request.user).toEqual(activeUser());
-    expect(cacheService.getOrSet).toHaveBeenCalledWith(
-      'auth:user:admin:1',
-      expect.any(Function),
-      expect.any(Number),
-    );
-  });
-
-  it('allows any authenticated role when no role restriction is declared', async () => {
-    reflectorReturns({ roles: undefined });
-    await expect(
-      guard.canActivate(contextWithAuth('Bearer x')),
-    ).resolves.toBe(true);
+    principals.findOne.mockResolvedValueOnce({ ...principal, tokensValidFrom: 1000 });
+    await expect(run()).resolves.toMatchObject({ isAllowed: true });
   });
 });

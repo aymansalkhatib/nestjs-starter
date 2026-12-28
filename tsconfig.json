@@ -1,32 +1,34 @@
 {
   "compilerOptions": {
-    "module": "commonjs",
-    "declaration": true,
-    "removeComments": true,
+    "target": "ES2024",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "resolvePackageJsonExports": true,
+    "esModuleInterop": true,
+    "isolatedModules": true,
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
-    "allowSyntheticDefaultImports": true,
-    "target": "ES2021",
-    "sourceMap": true,
-    "rootDir": "./src",
-    "outDir": "./dist",
-    "incremental": true,
-    "tsBuildInfoFile": "./dist/.tsbuildinfo",
-    "skipLibCheck": true,
-    "strictNullChecks": true,
-    "strictPropertyInitialization": false,
-    "noImplicitAny": true,
-    "strictBindCallApply": true,
-    "forceConsistentCasingInFileNames": false,
-    "noFallthroughCasesInSwitch": false,
     "strict": true,
-    "esModuleInterop": true,
+    "strictPropertyInitialization": false,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "sourceMap": true,
+    "removeComments": true,
+    "incremental": true,
+    "rootDir": ".",
+    "outDir": "./dist",
+    "tsBuildInfoFile": "./dist/.tsbuildinfo",
+    "types": ["node", "jest", "multer"],
     "paths": {
-      "*": ["./src/*"]
-    },
-    "typeRoots": ["./node_modules/@types", "./src/shared/types"],
-    "types": ["node", "jest"]
+      "core/*": ["./src/core/*"],
+      "domain/*": ["./src/domain/*"],
+      "infrastructure/*": ["./src/infrastructure/*"],
+      "modules/*": ["./src/modules/*"],
+      "shared/*": ["./src/shared/*"],
+      "test-utils/*": ["./src/test-utils/*"]
+    }
   },
-  "include": ["src/**/*"],
-  "exclude": ["node_modules", "test", "scripts", "dist"]
+  "include": ["src", "test"]
 }
