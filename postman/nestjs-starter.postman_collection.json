@@ -605,7 +605,7 @@
                     "refresh"
                   ]
                 },
-                "description": "### Auth\nNone: public.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| refreshToken | string | YES | The last one received |\n\n### Notes\nA refresh token works once: keep the one in the answer. Send one refresh at a time. A token that comes back later than 10 seconds after its exchange has been copied, so its session is closed. The other sessions of the account stay open.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 401 | `AUTH_INVALID_TOKEN` | Unknown, expired or already used |\n| 401 | `AUTH_ACCOUNT_DISABLED` | The account is not active |\n| 429 | `TOO_MANY_REQUESTS` | Rate limit reached |"
+                "description": "### Auth\nNone: public.\n\n### Input\n| Field | Type | Required | Description |\n|---|---|---|---|\n| refreshToken | string | YES | The last one received |\n\n### Notes\nKeep the refresh token of the answer and forget the one sent. If the answer is lost, send the same request again within a minute: it gives the same new token. An old token that comes back later has been copied, so its session is closed. The other sessions of the account stay open.\n\n### Errors\n| Status | `error` | Reason |\n|---|---|---|\n| 400 | `VALIDATION_FAILED` | A field is missing or invalid: see `errors` |\n| 401 | `AUTH_INVALID_TOKEN` | Unknown, expired or already used |\n| 401 | `AUTH_ACCOUNT_DISABLED` | The account is not active |\n| 429 | `TOO_MANY_REQUESTS` | Rate limit reached |"
               },
               "event": [
                 {

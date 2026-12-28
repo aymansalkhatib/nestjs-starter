@@ -74,8 +74,9 @@ For the other requests, import
 
 ## What is inside
 
-- **Sessions.** Short access tokens (JWT) and single-use refresh tokens, stored as hashes. A refresh token
-  that was copied closes its session, and a change of password signs every device out at once.
+- **Sessions.** Short access tokens (JWT) and refresh tokens that change on every use, stored as hashes. A
+  copied one closes its session, a lost answer on a weak network does not, and a change of password signs
+  every device out at once.
 - **Roles.** Every route needs a token unless it is marked `@Public()`, and `@Protected(Role.ADMIN)` limits
   it further. Disabling an account applies to its next request.
 - **Sign-in by password or phone.** Admins use a password, users a one-time code, with limits per code, per
@@ -156,7 +157,8 @@ development, errors also carry a `context` with the stack; send `x-developer-mod
 | `X-Case-Format: snake` | snake_case instead of camelCase, in the request and the response |
 | `X-Request-Id: <uuid>` | appears in the logs and comes back in the response. Created when missing |
 
-A `429` carries `Retry-After`, in seconds. Refresh a session one request at a time: each refresh token works once.
+A `429` carries `Retry-After`, in seconds. A refresh whose answer was lost can be
+sent again for a minute.
 
 ## Project structure
 

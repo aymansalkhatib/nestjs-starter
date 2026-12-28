@@ -34,14 +34,17 @@ describe('Admin sessions', () => {
     expect(response.text).not.toMatch(/passwordHash|\$2[aby]\$/);
   });
 
-  it('exchanges a refresh token once', async () => {
+  it('exchanges a refresh token, and gives the same answer when the client asks again', async () => {
     const { refreshToken: first } = expectData(await login());
     const { refreshToken: second, accessToken, role } = expectData(await refresh(first));
 
     expect(role).toBe('admin');
     expectData(await api(app, accessToken).get('/admin/me'));
-    expectError(await refresh(first), 401, 'AUTH_INVALID_TOKEN');
+    expect(expectData(await refresh(first))).toMatchObject({ refreshToken: second });
+
+    // Using the new token proves that it arrived: the first one is over.
     expectData(await refresh(second));
+    expectError(await refresh(first), 401, 'AUTH_INVALID_TOKEN');
   });
 
   it('closes the session of a copied token, and only that one, however often it is sent', async () => {
@@ -57,15 +60,15 @@ describe('Admin sessions', () => {
     expectData(await refresh(other));
   });
 
-  it('lets one of several parallel refreshes through, and keeps the session', async () => {
+  it('gives parallel refreshes the same token, and keeps the session', async () => {
     const { refreshToken } = expectData(await login());
     meetAt(app.get(SessionRepository), 'findById', 5);
 
     const responses = await Promise.all(Array.from({ length: 5 }, () => refresh(refreshToken)));
 
-    const [winner, ...others] = responses.filter(({ statusCode }) => statusCode === 200);
-    expect(others).toEqual([]);
-    expectData(await refresh(expectData(winner).refreshToken));
+    const tokens = responses.map((response) => expectData(response).refreshToken as string);
+    expect(new Set(tokens).size).toBe(1);
+    expectData(await refresh(tokens[0]));
   });
 
   it('closes one session on logout and keeps the others', async () => {

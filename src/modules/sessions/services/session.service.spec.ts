@@ -29,7 +29,7 @@ describe('SessionService', () => {
     repository as unknown as SessionRepository,
     jwtService as unknown as AppJwtService,
     principals as unknown as AuthPrincipalService,
-    createConfigMock({ JWT_REFRESH_EXPIRES_IN_SECONDS: 3600 }),
+    createConfigMock({ JWT_ACCESS_SECRET: 's'.repeat(48), JWT_REFRESH_EXPIRES_IN_SECONDS: 3600 }),
   );
 
   const saved = (fields: Partial<SessionEntity> = {}) => ({
@@ -94,7 +94,41 @@ describe('SessionService', () => {
     expect(repository.deleteById).toHaveBeenCalledWith(id);
   });
 
-  it('only refuses an earlier token that was exchanged a moment ago', async () => {
+  describe('when the same token is sent again', () => {
+    /** The session after `current` was exchanged, `ageMs` ago. */
+    const exchanged = async (ageMs: number) => {
+      const { refreshToken } = await service.refresh(`${id}.current`);
+      const secretHash = sha256(refreshToken.split('.')[1]);
+      const session = saved({ secretHash, refreshedAt: new Date(Date.now() - ageMs) });
+      return { refreshToken, session };
+    };
+
+    it('gives the same new token for a minute', async () => {
+      const { refreshToken, session } = await exchanged(50_000);
+      repository.findById.mockResolvedValue(session);
+
+      await expect(service.refresh(`${id}.current`)).resolves.toMatchObject({ refreshToken });
+      expect(repository.replaceSecret).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes the session after that', async () => {
+      const { session } = await exchanged(61_000);
+      repository.findById.mockResolvedValue(session);
+
+      await expect(service.refresh(`${id}.current`)).rejects.toMatchObject(INVALID);
+      expect(repository.deleteById).toHaveBeenCalledWith(id);
+    });
+
+    it('gives the slower of two parallel requests the token of the faster one', async () => {
+      const { refreshToken, session } = await exchanged(0);
+      repository.replaceSecret.mockResolvedValue(false);
+      repository.findById.mockResolvedValueOnce(saved()).mockResolvedValueOnce(session);
+
+      await expect(service.refresh(`${id}.current`)).resolves.toMatchObject({ refreshToken });
+    });
+  });
+
+  it('refuses any other token within the minute, without closing the session', async () => {
     repository.findById.mockResolvedValue(saved({ refreshedAt: new Date() }));
 
     await expect(service.refresh(`${id}.earlier`)).rejects.toMatchObject(INVALID);
@@ -102,11 +136,11 @@ describe('SessionService', () => {
     expect(repository.deleteById).not.toHaveBeenCalled();
   });
 
-  it('refuses the slower of two parallel refreshes, or one that a sign-out overtook', async () => {
+  it('refuses a refresh that a sign-out overtook', async () => {
     repository.replaceSecret.mockResolvedValue(false);
+    repository.findById.mockResolvedValueOnce(saved()).mockResolvedValueOnce(null);
 
     await expect(service.refresh(`${id}.current`)).rejects.toMatchObject(INVALID);
-    expect(repository.deleteById).not.toHaveBeenCalled();
   });
 
   it.each([{ isActive: false }, null])('hands no token to an account that is %p', async (found) => {
