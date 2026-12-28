@@ -226,6 +226,19 @@ describe('API contract', () => {
     expect(headers).not.toHaveProperty('x-powered-by');
   });
 
+  it('compresses large answers, except where one could hold a token', async () => {
+    // Refused with one error per field, which makes the answer large enough.
+    const unknownFields = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`f${i}`, 1]));
+    const encodingOf = async (path: string) => {
+      const response = await admin.post(path).set('accept-encoding', 'gzip').send(unknownFields);
+      expect(response.statusCode).toBe(400);
+      return response.headers['content-encoding'];
+    };
+
+    expect(await encodingOf('/admin/users')).toBe('gzip');
+    expect(await encodingOf('/auth/admin/login')).toBeUndefined();
+  });
+
   it('answers the probes and the landing page outside /api', async () => {
     expect(expectData(await outsideApi().get('/healthz'))).toMatchObject({ status: 'ok' });
     expect(expectData(await outsideApi().get('/healthz/ready'))).toMatchObject({
